@@ -37,7 +37,7 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
 });
-const SIGNED_VIDEO_PATH = /^\/api\/renders\/[a-f0-9-]{36}\/video\?/i;
+const VIDEO_ROUTE = '/api/renders/:id/video';
 
 export interface HttpDependencies {
   database: RenderDatabase;
@@ -92,8 +92,8 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
     return diagnosticsCache.report;
   };
   app.addHook('onRequest', async (request) => {
-    // A signed video URL replaces the Bearer header; getVideo checks the signature.
-    if (request.url.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
+    // Goes by the matched route, not the raw address. A signed video URL replaces the Bearer header; getVideo checks the signature.
+    if (request.routeOptions.url?.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
   });
   app.setErrorHandler((error, request, reply) => {
     const safe = publicError(error);
@@ -148,7 +148,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/renders', async (request, reply) => reply.header('Cache-Control', 'no-store')
     .send(await listHistory(request, deps)));
   app.get('/api/renders/:id', async (request, reply) => getRender(request, reply, deps));
-  app.get('/api/renders/:id/video', async (request, reply) => getVideo(request, reply, deps));
+  app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
   return app;
@@ -320,7 +320,7 @@ async function loadTranslations(directory: string): Promise<Map<string, string>>
 }
 
 function isSignedVideoRequest(request: FastifyRequest): boolean {
-  return request.method === 'GET' && SIGNED_VIDEO_PATH.test(request.url)
+  return request.method === 'GET' && request.routeOptions.url === VIDEO_ROUTE
     && (request.query as { sig?: unknown } | undefined)?.sig !== undefined;
 }
 
