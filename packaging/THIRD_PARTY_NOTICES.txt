@@ -52,3 +52,10 @@ Their transitive dependencies (listed in package-lock.json) use the MIT,
 ISC, BSD-2-Clause, BSD-3-Clause or Apache-2.0 licenses. Every
 package in node_modules\ keeps its own LICENSE file and the "license"
 field of its package.json.
+
+
+Mona Sans (public\mona-sans.woff2)
+-----------------------------------
+Copyright 2023 GitHub Inc. (https://github.com/github/mona-sans)
+License: SIL Open Font License 1.1, see public\mona-sans-OFL.txt
+The file is the unchanged web font from Google Fonts.
