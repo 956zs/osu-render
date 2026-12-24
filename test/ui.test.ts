@@ -68,37 +68,37 @@ test('render options are collected from the data-option controls only', async ()
   assert.match(script, /form\.append\('replay', file\)/);
 });
 
-test('rail and phone tab bar both link the four sections with icons and hash routes', async () => {
+test('one navigation links the four sections by hash routes, on the phone too', async () => {
   const { markup, script, css } = await page();
-  for (const id of ['tabs', 'tabbar']) {
-    const nav = new RegExp(`<nav class="[a-z]+" id="${id}"[^>]*>([\\s\\S]*?)</nav>`).exec(markup)?.[1] ?? '';
-    const links = [...nav.matchAll(/<a href="#\/(\w+)" data-route="(\w+)"><svg class="nav-icon" aria-hidden="true">/g)];
-    assert.deepEqual(links.map((match) => match[1]), ROUTES, id);
-    for (const match of links) assert.equal(match[1], match[2]);
-  }
+  const nav = /<nav class="nav" id="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(markup)?.[1] ?? '';
+  const links = [...nav.matchAll(/<a href="#\/(\w+)" data-route="(\w+)" data-i18n="nav\.(\w+)">/g)];
+  assert.deepEqual(links.map((match) => match[1]), ROUTES);
+  for (const match of links) { assert.equal(match[1], match[2]); assert.equal(match[1], match[3]); }
+  assert.equal((markup.match(/<nav\b/g) ?? []).length, 1);
   for (const route of ROUTES) assert.match(startTag(markup, `view-${route}`), new RegExp(`data-view="${route}"`));
   assert.match(script, /const ROUTES = \['render', 'history', 'skins', 'diagnostics'\];/);
   assert.match(script, /window\.addEventListener\('hashchange'/);
   assert.match(script, /tab\.setAttribute\('aria-current', 'page'\)/);
-  assert.match(css, /\.tabbar \{ display: none; \}/);
   const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-  assert.match(phone, /\.rail \.nav \{ display: none; \}/);
-  assert.match(phone, /\.tabbar \{[^}]*position: fixed;[^}]*bottom:/);
+  assert.doesNotMatch(phone, /\.nav[^{]*\{[^}]*display: none/);
 });
 
-test('rail footer holds the update card, a live renderer status and the language switch', async () => {
+test('renderer problems and updates show in the header, the full status and the language in diagnostics', async () => {
   const { markup } = await page();
-  const foot = /<div class="rail-foot">([\s\S]*?)\n    <\/div>\n  <\/aside>/.exec(markup)?.[1] ?? '';
-  assert.match(startTag(foot, 'updateBanner'), /role="status"/);
-  const status = startTag(foot, 'rendererStatus');
+  const header = /<header class="top">([\s\S]*?)<\/header>/.exec(markup)?.[1] ?? '';
+  assert.match(startTag(header, 'rendererNotice'), /href="#\/diagnostics" hidden/);
+  assert.match(startTag(header, 'updateOpen'), /aria-controls="updateBanner" hidden/);
+  assert.match(startTag(header, 'updateBanner'), /role="status"/);
+  const diagnostics = section(markup, 'view-diagnostics');
+  const status = startTag(diagnostics, 'rendererStatus');
   assert.match(status, /aria-live="polite"/);
   assert.match(status, /role="status"/);
-  startTag(foot, 'rendererLabel');
-  startTag(foot, 'rendererReason');
-  assert.match(startTag(foot, 'language'), /role="group"/);
+  startTag(diagnostics, 'rendererLabel');
+  startTag(diagnostics, 'rendererReason');
+  assert.match(startTag(diagnostics, 'language'), /role="group"/);
 });
 
-test('update card lists the release note bullets as text under "What\'s new" next to the full notes link', async () => {
+test('update panel lists the release note bullets as text under "What\'s new" next to the full notes link', async () => {
   const { markup, script } = await page();
   const banner = /<section class="update" id="updateBanner"[^>]*>([\s\S]*?)<\/section>/.exec(markup)?.[1] ?? '';
   assert.match(startTag(banner, 'updateWhatsNew'), /<details\b[^>]*\shidden/);
@@ -110,41 +110,51 @@ test('update card lists the release note bullets as text under "What\'s new" nex
   assert.match(script, /updateWhatsNew\.hidden = notes\.length === 0;/);
 });
 
-test('render tab has the drop zone, quick settings, drawer and presets', async () => {
+test('render tab has the file button, the settings used most, all settings and presets', async () => {
   const { markup, script } = await page();
   const render = section(markup, 'view-render');
   assert.match(startTag(render, 'file'), /type="file" accept="\.osr"/);
-  const quick = /<section class="card quick"[\s\S]*?\n          <\/section>/.exec(render)?.[0] ?? '';
-  for (const id of ['skin', 'resolution-360p', 'resolution-480p', 'resolution-1080p', 'backgroundDim', 'skipIntro', 'token', 'moreSettings']) {
+  const quick = /<div class="quick">[\s\S]*?\n          <\/div>/.exec(render)?.[0] ?? '';
+  for (const id of ['skin', 'resolution', 'speedProfile', 'skipIntro', 'backgroundDim']) {
     assert.ok(quick.includes(`id="${id}"`), `${id} is in quick settings`);
   }
-  assert.match(startTag(render, 'settingsDrawer'), /^<dialog /);
+  for (const id of ['settingsDrawer', 'presetsDialog']) assert.match(startTag(render, id), /^<dialog /);
   assert.match(startTag(render, 'settingsSearch'), /type="search"/);
-  for (const id of ['moreSettings', 'presetSave', 'presetReset', 'drawerClose']) assert.match(startTag(render, id), /^<button type="button"/);
+  for (const id of ['moreSettings', 'presetsOpen', 'presetsClose', 'presetReset', 'drawerClose']) assert.match(startTag(render, id), /^<button type="button"/);
+  assert.match(startTag(render, 'presetSave'), /^<button type="submit"/);
   startTag(render, 'presetList');
   assert.match(script, /const PRESETS_STORAGE_KEY = 'renderPresets';/);
   assert.match(script, /applyOptions\(DEFAULT_OPTIONS\)/);
   assert.match(script, /drawer\.showModal\(\)/);
+  assert.match(script, /presetsDialog\.showModal\(\)/);
 });
 
-test('job card shows a stepper, live status, progress with speed and ETA, and an inline preview', async () => {
+test('the token field appears only when the server asks for a token', async () => {
+  const { markup, script } = await page();
+  assert.match(startTag(markup, 'tokenField'), /^<form\b[^>]*\shidden/);
+  assert.match(startTag(markup, 'token'), /type="password"/);
+  assert.match(script, /if \(response\.status === 401\) requireToken\(\)/);
+  assert.match(script, /storageSet\(sessionStorage, TOKEN_STORAGE_KEY/);
+  assert.doesNotMatch(script, /window\.prompt/);
+});
+
+test('a render shows its stages, a live status, progress with the time left, and the video in place', async () => {
   const { markup, script } = await page();
   const job = section(markup, 'view-render');
   assert.deepEqual([...job.matchAll(/<li data-step="(\w+)">/g)].map((match) => match[1]), STEPS);
   assert.match(startTag(job, 'jobStatus'), /aria-live="polite"/);
   assert.match(startTag(job, 'progress'), /role="progressbar"/);
-  assert.match(startTag(job, 'jobVideo'), /^<video /);
-  for (const id of ['download', 'retry', 'cancel', 'another', 'doneAnother']) assert.match(startTag(job, id), /^<button type="button"/);
-  for (const id of ['progressSpeed', 'progressEta', 'progressLength']) assert.match(startTag(job, id), /^<dd /);
+  assert.match(startTag(job, 'seek'), /type="range"/);
+  assert.match(startTag(markup, 'jobVideo'), /^<video /);
+  for (const id of ['download', 'retry', 'cancel', 'another', 'detailsOpen', 'detailsClose', 'playToggle', 'muteToggle', 'fullscreen']) assert.match(startTag(job, id), /^<button type="button"/);
   assert.match(script, /data\.speed\.toFixed\(2\)/);
-  assert.match(script, /progressEta\.textContent = typeof data\?\.eta === 'string'/);
-  assert.match(script, /progressFill\.style\.strokeDashoffset/);
+  assert.match(script, /t\('job\.timeLeft', \{ time: remaining\(data\.eta\) \}\)/);
   assert.match(script, /typeof data\?\.previewUrl === 'string'/);
   assert.match(script, /storageSet\(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId\)/);
   assert.match(script, /api\(`\/api\/renders\/\$\{jobId\}`, \{ method: 'DELETE' \}\)/);
 });
 
-test('history tab lists renders with preview, download and delete actions', async () => {
+test('history tab lists renders with watch, download and delete actions', async () => {
   const { markup, script } = await page();
   const history = section(markup, 'view-history');
   assert.match(startTag(history, 'historyRefresh'), /^<button type="button"/);
@@ -154,8 +164,8 @@ test('history tab lists renders with preview, download and delete actions', asyn
   assert.match(script, /api\(`\/api\/renders\?limit=\$\{HISTORY_LIMIT\}`/);
   assert.match(script, /api\(`\/api\/renders\/\$\{id\}\/files`, \{ method: 'DELETE' \}\)/);
   assert.match(script, /window\.confirm\(t\('history\.confirmDelete'\)\)/);
-  assert.match(script, /iconButton\('i-eye', t\('history\.preview'\)/);
-  assert.match(startTag(markup, 'previewDialog'), /^<dialog /);
+  assert.match(script, /iconButton\('i-play', t\('history\.preview'\)/);
+  assert.match(script, /iconButton\('i-dl', t\('history\.download'\)/);
 });
 
 test('skins tab lists skins and uploads .osk files', async () => {
@@ -169,15 +179,15 @@ test('skins tab lists skins and uploads .osk files', async () => {
   assert.match(script, /api\('\/api\/skins', \{ cache: 'no-store' \}\)/);
   assert.match(script, /form\.append\('skin', file\)/);
   assert.match(script, /api\('\/api\/skins', \{ method: 'POST', body: form \}\)/);
-  assert.match(script, /t\('skins\.use'\)/);
+  assert.match(script, /api\(`\/api\/skins\/\$\{encodeURIComponent\(name\)\}/);
 });
 
 test('diagnostics tab offers report actions and renderer details', async () => {
   const { markup, script } = await page();
-  const card = /<section class="card diag-card" id="diagnostics"[^>]*>([\s\S]*?)<\/section>/.exec(markup)?.[1] ?? '';
+  const card = /<section class="report" id="diagnostics"[^>]*>([\s\S]*?)<\/section>/.exec(markup)?.[1] ?? '';
   assert.ok(card, 'diagnostics card is missing');
   for (const id of ['diagDownload', 'diagCopy', 'diagIssue']) assert.match(startTag(card, id), /^<button type="button"/);
-  assert.match(startTag(card, 'diagSend'), /^<button type="button" id="diagSend" class="btn ghost" hidden data-i18n="diagnostics\.send">/);
+  assert.match(startTag(card, 'diagSend'), /^<button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics\.send">/);
   assert.match(startTag(card, 'diagAutoSend'), /\shidden\s/);
   assert.match(startTag(card, 'diagStatus'), /aria-live="polite"/);
   assert.match(startTag(card, 'diagSummary'), /^<textarea\b[^>]*\sreadonly\b/);
@@ -204,10 +214,13 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(markup, /\son[a-z]+\s*=\s*["']/i, 'no inline event handler attributes');
   assert.doesNotMatch(script, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
   assert.doesNotMatch(markup, /\s(?:src|href)="(?:https?:)?\/\//, 'no external resources');
-  assert.doesNotMatch(css, /@import|@font-face|url\(\s*["']?(?:https?:)?\/\//);
+  assert.doesNotMatch(css, /@import|url\(\s*["']?(?:https?:)?\/\//);
+  assert.deepEqual(css.match(/url\([^)]*\)/g), ['url("/mona-sans.woff2")'], 'the typeface is a file of this server');
+  assert.match(script, /from '\.\/scene\.js';/);
+  assert.deepEqual(script.match(/^import .*$/gm)?.length, 1);
   // The SVG namespace is an identifier, not a resource; GitHub is only the issue/notes link prefix.
   assert.deepEqual(script.match(/https?:\/\/[^'"\s)]*/g), ['http://www.w3.org/2000/svg', 'https://github.com/']);
-  for (const button of markup.match(/<button\b[^>]*>/g) ?? []) assert.match(button, /^<button type="button"/);
+  for (const button of markup.match(/<button\b[^>]*>/g) ?? []) assert.match(button, /^<button type="(?:button|submit)"/);
   assert.doesNotMatch(markup, /`/);
 });
 
@@ -222,7 +235,7 @@ test('theme values live in :root custom properties', async () => {
   const { css } = await page();
   const root = /^:root \{[\s\S]*?\n\}/m.exec(css);
   assert.ok(root, ':root token block is missing');
-  const rules = css.replace(root[0], '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = css.replace(root[0], '').replace(/^@font-face \{.*\}$/m, '').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual(rules.match(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|gradient\(|url\(/gi) ?? [], [],
     'colours, gradients and images outside :root must come from tokens');
   assert.doesNotMatch(css, /backdrop-filter|text-shadow|background-clip:\s*text/);

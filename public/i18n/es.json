@@ -17,15 +17,13 @@
     "close": "Cerrar"
   },
   "renderer": {
-    "label": "Estado del renderizador:",
-    "chip": "{encoder} · {kind}",
+    "chip": "Renderiza con la {kind}",
     "none": "Sin codificador de video",
     "kind": {
       "hardware": "GPU",
       "software": "CPU"
     },
-    "readyHardware": "Codificador por hardware listo",
-    "readySoftware": "No hay codificador GPU: los renders irán más lentos"
+    "readySoftware": "No se encontró un codificador de GPU, así que los renders son más lentos."
   },
   "encoder": {
     "nvenc": "NVIDIA NVENC",
@@ -53,39 +51,40 @@
     "done": "Actualizado a osu-render {version}.",
     "notInstalled": "La actualización no se instaló, sigues en la {version}. Los detalles están en data\\update\\apply-update.log.",
     "timeout": "osu-render no volvió a iniciarse. Revisa la ventana de osu-render y luego recarga esta página.",
-    "current": "Tienes la {current}"
+    "current": "Tienes la {current}",
+    "title": "Actualización"
   },
   "upload": {
-    "drop": "Suelta tu repetición aquí o haz clic para elegir",
-    "limits": "Un archivo .osr · máx. 5 MiB · solo osu!standard",
-    "token": "Token del servicio (solo si el servidor tiene contraseña)",
-    "tokenLabel": "Token del servicio"
+    "limits": "Un archivo .osr, máx. 5 MiB, solo osu!standard",
+    "token": "Este servidor pide un token",
+    "tokenLabel": "Token del servicio",
+    "choose": "Elegir archivo",
+    "tokenSave": "Continuar",
+    "tokenChange": "Cambiar token"
   },
   "quick": {
-    "title": "Ajustes rápidos",
     "more": "Todos los ajustes",
     "skipIntro": "Saltar intro",
     "on": "Activado",
     "off": "Desactivado",
-    "moreHint": "{n} ajustes más: audio, cursor, HUD, objetos…",
-    "speed": "Perfil de velocidad",
-    "speedFast": "Rápido",
-    "speedBalanced": "Equilibrado",
-    "speedQuality": "Calidad",
-    "speedHint": "Rápido renderiza antes con una imagen algo peor y sin bloom. Calidad es lo más lento, con la imagen más nítida y archivos más grandes."
+    "speed": "Velocidad",
+    "speedFast": "Máxima",
+    "speedBalanced": "Equilibrada",
+    "speedQuality": "Mejor imagen",
+    "speedHint": "Máxima da una imagen algo peor y sin bloom. Mejor imagen es la más lenta, con la imagen más nítida y archivos más grandes."
   },
   "presets": {
     "label": "Preajustes",
-    "save": "+ Guardar actuales",
+    "save": "Guardar",
     "delete": "Borrar el preajuste {name}",
     "reset": "Restablecer valores",
-    "namePrompt": "Nombre del preajuste:",
     "saved": "Preajuste \"{name}\" guardado.",
     "applied": "Preajuste \"{name}\" cargado.",
     "deleted": "Preajuste \"{name}\" borrado.",
     "resetDone": "Ajustes restablecidos a los valores predeterminados.",
     "confirmDelete": "¿Borrar el preajuste \"{name}\"?",
-    "storageFailed": "Este navegador bloquea el almacenamiento local, así que no se pueden guardar preajustes."
+    "storageFailed": "Este navegador bloquea el almacenamiento local, así que no se pueden guardar preajustes.",
+    "name": "Nombre para los ajustes actuales"
   },
   "job": {
     "steps": {
@@ -99,49 +98,30 @@
     "progress": "Progreso del render",
     "download": "Descargar MP4",
     "retry": "Reintentar",
-    "cancel": "Cancelar render",
+    "cancel": "Cancelar",
     "another": "Renderizar otra",
     "untitled": "Tu replay",
-    "by": "jugado por {player}",
-    "speed": "velocidad",
+    "notFound": "No se encontró el render",
     "cancelled": "Este render fue cancelado.",
     "uploadFailed": "No se pudo subir. Revisa tu conexión e inténtalo de nuevo.",
-    "ring": {
-      "uploaded": "subiendo",
-      "resolving": "buscando el mapa",
-      "downloading": "descargando el mapa",
-      "queued": "en cola · #{position}",
-      "rendering": "renderizando",
-      "finalizing": "finalizando",
-      "completed": "listo",
-      "failed": "falló",
-      "cancelled": "cancelado"
-    },
     "stages": "Etapas",
-    "left": "restante",
-    "length": "duración",
-    "mappedBy": "mapeado por {creator}",
-    "doneIn": "Listo en {duration}",
-    "activeTitle": "Preparando tu render",
-    "renderingTitle": "Renderizando",
     "activeLede": "Puedes cerrar esta pestaña; el trabajo sigue en el servidor.",
-    "doneTitle": "Tu video está listo",
-    "doneLede": "Los archivos se guardan {hours} h.",
-    "expiredLede": "Los archivos de este video se borraron.",
-    "failedTitle": "El render falló",
-    "cancelledTitle": "Render cancelado",
-    "failedLede": "No se renderizó nada. Reinténtalo o elige otra repetición."
+    "expired": "El video se borró",
+    "timeLeft": "quedan {time}",
+    "offline": "Sin conexión con el servidor, reintentando",
+    "unreachable": "No se pudo contactar con el servidor. Revisa tu conexión e inténtalo de nuevo."
   },
   "status": {
     "uploaded": "Subido",
     "resolving": "Buscando el mapa",
     "downloading": "Descargando el mapa",
-    "queued": "En cola · #{position}",
-    "rendering": "Renderizando · {progress}%",
+    "queued": "En cola, puesto {position}",
+    "rendering": "Renderizando, {progress}%",
     "finalizing": "Finalizando el video",
     "completed": "Listo",
     "failed": "Falló",
-    "cancelled": "Cancelado"
+    "cancelled": "Cancelado",
+    "uploading": "Subiendo"
   },
   "errors": {
     "INVALID_REPLAY": "Este archivo no es un replay .osr válido.",
@@ -173,7 +153,6 @@
   },
   "settings": {
     "title": "Todos los ajustes",
-    "hint": "Se aplican solo a este render; la configuración base del servidor no cambia.",
     "search": "Filtrar ajustes",
     "searchPlaceholder": "Buscar ajustes…",
     "noMatch": "Ningún ajuste coincide con \"{query}\".",
@@ -196,7 +175,7 @@
       "storyboards": "Storyboard",
       "parallax": "Parallax del fondo",
       "bloom": "Bloom",
-      "bloomOff": "Desactivado con el perfil Rápido"
+      "bloomOff": "Desactivado con velocidad máxima"
     },
     "cursor": {
       "legend": "Cursor y colores",
@@ -212,7 +191,7 @@
     },
     "skin": {
       "select": "Skin",
-      "default": "Predeterminado (danser)",
+      "default": "Por defecto",
       "cursor": "Usar el cursor del skin"
     },
     "hud": {
@@ -248,35 +227,25 @@
     "title": "Historial",
     "hint": "Tus últimos 20 renders. Los archivos se borran automáticamente después de un tiempo.",
     "refresh": "Actualizar",
-    "empty": "Todavía no hay renders. Suelta una repetición en la página Renderizar.",
+    "empty": "Todavía no hay renders",
     "emptyAction": "Renderizar un replay",
     "failed": "No se pudo cargar el historial.",
     "unknownMap": "Mapa desconocido",
-    "renderTime": "render de {duration}",
     "deleted": "Archivos borrados",
-    "expires": "Archivos guardados hasta {time}",
-    "preview": "Vista previa",
+    "preview": "Reproducir",
     "download": "Descargar",
     "deleteFiles": "Borrar archivos",
     "confirmDelete": "¿Borrar el video, el replay y el log de este render? No se puede deshacer.",
-    "done": "Listo",
-    "avgSpeed": "{speed}× de media"
+    "follow": "Ver progreso"
   },
   "skins": {
-    "title": "Skins",
-    "hint": "Instalados en este servidor. Suelta un .osk en cualquier parte de esta página para añadir uno.",
-    "drop": "o arrastra y suelta",
     "uploading": "Subiendo e instalando el skin…",
     "installed": "\"{name}\" instalado. Se usará en tu próximo render.",
     "failed": "No se pudo subir el skin. Revisa tu conexión e inténtalo de nuevo.",
-    "use": "Usar en el próximo render",
-    "inUse": "Se usará en el próximo render",
-    "selected": "\"{name}\" se usará en tu próximo render.",
     "upload": "Subir .osk"
   },
   "diagnostics": {
     "title": "Diagnóstico",
-    "hint": "¿Algo raro? Un informe ayuda al desarrollador a ver qué hizo tu equipo.",
     "privacy": "No se envía nada automáticamente. Tú decides si lo compartes.",
     "autoSend": "Este servidor envía un reporte anonimizado al desarrollador después de cada render terminado.",
     "download": "Descargar reporte",
@@ -290,28 +259,24 @@
     "copyManual": "El navegador bloqueó el portapapeles. Selecciona el texto de abajo y cópialo.",
     "opened": "Se abrió el issue de GitHub en una pestaña nueva.",
     "openAgain": "El reporte está listo. Haz clic de nuevo en “Abrir issue en GitHub”.",
-    "needsToken": "Este servidor requiere un token del servicio. Ingrésalo en los ajustes rápidos de la pestaña Renderizar e inténtalo de nuevo.",
+    "needsToken": "Este servidor pide un token. Escríbelo en la página Renderizar e inténtalo de nuevo.",
     "failed": "No se pudo obtener el reporte de diagnóstico. Inténtalo de nuevo.",
     "noIssueLink": "El reporte no incluye un enlace válido para crear el issue en GitHub.",
     "sending": "Enviando el reporte al desarrollador…",
     "sent": "Reporte enviado al desarrollador. ¡Gracias!",
-    "report": "Qué contiene el informe",
+    "report": "Reporte para el desarrollador",
     "renderer": {
-      "title": "Renderizador",
-      "status": "Estado",
-      "ok": "Listo",
-      "degraded": "Degradado",
+      "degraded": "El renderizador tiene un problema",
       "encoder": "Codificador de video",
       "display": "Pantalla",
       "available": "Disponible",
       "unavailable": "No disponible",
       "platform": "Plataforma",
       "queue": "Renders en cola",
-      "disk": "Espacio libre en disco",
-      "reason": "Problema",
+      "disk": "Espacio libre",
       "probes": "Autoprueba del codificador",
-      "probesHint": "Descarga o copia el informe para ejecutar la autoprueba.",
-      "probeOk": "ok",
+      "probesHint": "Descarga o copia el reporte para ejecutar la autoprueba.",
+      "probeOk": "funciona",
       "probeFailed": "falla"
     },
     "list": {
@@ -319,11 +284,37 @@
       "encoders": "Resultados de las autopruebas del codificador e información de danser y FFmpeg",
       "renders": "Tus resultados, errores y logs de render recientes, sin las rutas de tu carpeta personal"
     },
-    "neverLabel": "Nunca se incluye:",
-    "never": "tokens, secretos, direcciones IP ni nombres de jugadores."
+    "never": "Nunca incluye tokens, secretos, direcciones IP ni nombres de jugadores."
   },
   "render": {
-    "title": "Convierte una repetición en video",
-    "lede": "Suelta un archivo .osr. Buscamos el beatmap, lo renderizamos y te damos un MP4."
+    "title": "Suelta tu replay aquí",
+    "titleTouch": "Elige un replay",
+    "release": "Suéltalo para renderizar"
+  },
+  "player": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "fullscreen": "Pantalla completa",
+    "position": "Posición en el video",
+    "at": "{time} de {length}"
+  },
+  "units": {
+    "hours": "{h} h {m} min",
+    "minutes": "{m} min {s} s",
+    "seconds": "{s} s"
+  },
+  "facts": {
+    "mapper": "Mapper",
+    "player": "Jugador",
+    "mods": "Mods",
+    "difficulty": "Dificultad",
+    "length": "Duración",
+    "speed": "Velocidad de render",
+    "averageSpeed": "Velocidad media",
+    "renderTime": "Tiempo de render",
+    "size": "Tamaño",
+    "keptUntil": "Se guarda hasta"
   }
 }

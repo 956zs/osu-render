@@ -1,4 +1,7 @@
-// osu-render web UI. Plain ES module, no build step: every dynamic text goes through textContent or DOM APIs.
+// osu-render web UI. Plain ES modules, no build step: every dynamic text goes through textContent or DOM APIs.
+// The picture behind everything is the user's own map and replay, drawn by scene.js; this file decides what it shows.
+import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan, songTime } from './scene.js';
+
 const $ = (selector) => document.querySelector(selector);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -19,7 +22,10 @@ const HISTORY_LIMIT = 20;
 const UPDATE_POLL_MS = 2000;
 const UPDATE_RESTART_TIMEOUT_MS = 10 * 60_000;
 const ISSUE_URL_PREFIX = 'https://github.com/';
+const JOB_ID = /^[a-f0-9-]{36}$/i;
 const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'];
+// The map is on the server's disk from here on, so its picture can be asked for.
+const MAPPED_STATUSES = ['queued', 'rendering', 'finalizing', ...TERMINAL_STATUSES];
 const STEPS = ['uploaded', 'resolving', 'downloading', 'queued', 'rendering', 'completed'];
 const STEP_OF_STATUS = { uploaded: 0, resolving: 1, downloading: 2, queued: 3, rendering: 4, finalizing: 4, completed: 5 };
 // Problems with the file itself: uploading the same file again can't help.
@@ -27,18 +33,36 @@ const FILE_ERRORS = ['INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', '
 const ENCODER_FAMILIES = [[/_nvenc$/, 'nvenc'], [/_amf$/, 'amf'], [/_qsv$/, 'qsv'], [/^libx264$/, 'x264']];
 const I18N_ATTRIBUTES = ['placeholder', 'aria-label'];
 const PERCENT_RANGES = ['masterVolume', 'musicVolume', 'sampleVolume', 'backgroundDim', 'backgroundBlur', 'playfieldScale'];
-const SKIN_SWATCHES = 4;
+const PLATFORMS = { linux: 'Linux', win32: 'Windows', darwin: 'macOS' };
 // The switch every plugin gets (its option key on the server).
 const PLUGIN_ENABLED = 'enabled';
-const RING_CIRCUMFERENCE = 2 * Math.PI * 88;
+// How many past renders to try before the page does without a picture.
+const PICTURE_TRIES = 5;
+const PICTURES_KEPT = 24;
+const SKIN_SIGN_ELEMENTS = ['hitcircle', 'hitcircleoverlay', 'approachcircle', 'default-1'];
+const LAZY_MARGIN = '400px';
+const FILM_IDLE_MS = 2500;
+const FILM_STEP_S = 5;
+const PHONE = window.matchMedia('(max-width: 760px)');
+const LOW = window.matchMedia('(max-height: 480px) and (min-width: 600px)');
+const LOW_LEFT_SHARE = 0.46;
+const PANEL_BESIDE_PICTURE = window.matchMedia('(min-width: 1180px)');
+// Room the words need around the playfield, in pixels.
+const INSETS = { render: { top: 96, bottom: 236 }, skins: { top: 96, bottom: 330 }, phone: { top: 110, bottom: 340 }, low: { top: 16, bottom: 150 } };
 
 const languageButtons = [...document.querySelectorAll('#language [data-lang]')];
 const LANGUAGES = languageButtons.map((button) => button.dataset.lang);
 const tabs = [...document.querySelectorAll('[data-route]')];
 const views = Object.fromEntries(ROUTES.map((route) => [route, $(`#view-${route}`)]));
+const stageBox = $('#stage');
+const score = $('#score');
+const scoreValue = $('#scoreValue');
+const scoreAccuracy = $('#scoreAccuracy');
 const rendererStatus = $('#rendererStatus');
 const rendererLabel = $('#rendererLabel');
 const rendererReason = $('#rendererReason');
+const rendererNotice = $('#rendererNotice');
+const updateOpen = $('#updateOpen');
 const updateBanner = $('#updateBanner');
 const updateTitle = $('#updateTitle');
 const updateDetail = $('#updateDetail');
@@ -47,45 +71,48 @@ const updateNotes = $('#updateNotes');
 const updateWhatsNew = $('#updateWhatsNew');
 const updateNoteList = $('#updateNoteList');
 const renderIdle = $('#renderIdle');
-const drop = $('#drop');
+const dropTitle = $('#renderTitle .with-mouse');
 const fileInput = $('#file');
 const tokenField = $('#tokenField');
+const tokenError = $('#tokenError');
+const tokenSection = $('#tokenSection');
+const tokenChange = $('#tokenChange');
 const token = $('#token');
 const jobView = $('#job');
 const jobHeading = $('#jobHeading');
-const jobLede = $('#jobLede');
-const jobCard = $('#jobCard');
 const jobTitle = $('#jobTitle');
-const jobSub = $('#jobSub');
-const jobTags = $('#jobTags');
+const jobLine = $('#jobLine');
+const jobDetails = $('#jobDetails');
+const jobFacts = $('#jobFacts');
+const jobLede = $('#jobLede');
+const detailsOpen = $('#detailsOpen');
+const detailsClose = $('#detailsClose');
+const detailsTitle = $('#detailsTitle');
 const steps = [...document.querySelectorAll('#steps [data-step]')];
 const jobStatus = $('#jobStatus');
 const progressBar = $('#progress');
-const progressFill = $('#progressFill');
 const progressPercent = $('#progressPercent');
 const progressState = $('#progressState');
-const progressSpeed = $('#progressSpeed');
-const progressEta = $('#progressEta');
-const progressLength = $('#progressLength');
 const jobError = $('#jobError');
 const jobErrorText = $('#jobErrorText');
-const jobResult = $('#jobResult');
 const jobVideo = $('#jobVideo');
-const doneBadge = $('#doneBadge');
-const doneTitle = $('#doneTitle');
-const doneSub = $('#doneSub');
-const doneTags = $('#doneTags');
+const filmShade = $('#filmShade');
+const player = $('#player');
+const playToggle = $('#playToggle');
+const playIcon = $('#playIcon');
+const muteToggle = $('#muteToggle');
+const muteIcon = $('#muteIcon');
+const fullscreenButton = $('#fullscreen');
+const seek = $('#seek');
 const downloadButton = $('#download');
 const retryButton = $('#retry');
 const cancelButton = $('#cancel');
 const anotherButton = $('#another');
-const doneAnother = $('#doneAnother');
 const skinSelect = $('#skin');
 const skipIntro = $('#skipIntro');
 const skipIntroState = $('#skipIntroState');
 const bloomToggle = $('#bloom');
 const bloomOff = $('#bloomOff');
-const moreCount = $('#moreCount');
 const moreSettings = $('#moreSettings');
 const drawer = $('#settingsDrawer');
 const drawerClose = $('#drawerClose');
@@ -93,14 +120,20 @@ const settingsSearch = $('#settingsSearch');
 const settingsNoMatch = $('#settingsNoMatch');
 const pluginList = $('#pluginList');
 const pluginsNone = $('#pluginsNone');
+const presetsOpen = $('#presetsOpen');
+const presetsDialog = $('#presetsDialog');
+const presetsClose = $('#presetsClose');
 const presetList = $('#presetList');
-const presetSave = $('#presetSave');
+const presetForm = $('#presetForm');
+const presetName = $('#presetName');
 const presetReset = $('#presetReset');
 const presetStatus = $('#presetStatus');
 const historyList = $('#historyList');
 const historyEmpty = $('#historyEmpty');
+const historyHint = $('#historyHint');
 const historyStatus = $('#historyStatus');
 const historyRefresh = $('#historyRefresh');
+const skinsTitle = $('#skinsTitle');
 const skinDrop = $('#skinDrop');
 const skinFile = $('#skinFile');
 const skinStatus = $('#skinStatus');
@@ -117,30 +150,42 @@ const diagStatus = $('#diagStatus');
 const diagSummary = $('#diagSummary');
 const diagPrivacy = $('#diagPrivacy');
 const diagAutoSend = $('#diagAutoSend');
-const previewDialog = $('#previewDialog');
-const previewTitle = $('#previewTitle');
-const previewVideo = $('#previewVideo');
-const previewClose = $('#previewClose');
 const optionControls = [...document.querySelectorAll('[data-option]')];
 let plugins = [];
 let pluginValues = {};
 const DEFAULT_OPTIONS = renderOptions();
+
+const stage = new Stage($('#playfield'), $('#backdrop'));
+const strip = new Strip($('#strip'));
+let picture = { id: null, scene: null };
+let pictureKey = null;
+let motionKey = null;
+const pictures = new Map();
+const skins = new Map([['default', BUILT_IN_SKIN]]);
 
 let messages = null;
 let languageRequest = 0;
 let currentLanguage = FALLBACK_LANGUAGE;
 let route = null;
 let health = null;
+let tokenNeeded = false;
+let jobShown = false;
 let jobId = null;
 let jobTimer = null;
 let currentJob = null;
 let jobProblem = null;
+let jobOffline = false;
+let jobFileName = '';
 let lastFile = null;
 let uploading = false;
 let jobVideoUrl = null;
+let spokenStatus = null;
+let filmFrame = 0;
+let filmIdle = null;
 let historyItems = null;
 let historyMessage = null;
 let historyTimer = null;
+const bands = new Map();
 let skinNames = ['default'];
 let skinMessage = null;
 let skinBusy = false;
@@ -152,6 +197,27 @@ let diagnosticsBusy = false;
 let update = null;
 let updateMessage = null;
 let updateBusy = false;
+let updateShown = null;
+
+// Pictures of the history and of the skins are fetched when they come near the screen.
+const bandPictures = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    bandPictures.unobserve(entry.target);
+    showBandPicture([...bands.values()].find((band) => band.entry === entry.target));
+  }
+}, { rootMargin: LAZY_MARGIN });
+const bandSizes = new ResizeObserver((entries) => {
+  for (const { target } of entries) [...bands.values()].find((band) => band.canvas === target)?.strip.layout();
+});
+const skinSigns = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    skinSigns.unobserve(target);
+    const { name } = target.dataset;
+    loadSkin(name, SKIN_SIGN_ELEMENTS).then((skin) => drawSkin(target, skin, comboColors(picture.scene, skin, pictureOptions())[0]));
+  }
+}, { rootMargin: LAZY_MARGIN });
 
 // ---- storage helpers: private mode or disabled storage must never break the page ----
 function storageGet(storage, key) {
@@ -166,37 +232,46 @@ function storageJson(storage, key) {
 
 // ---- wiring ----
 token.value = storageGet(sessionStorage, TOKEN_STORAGE_KEY) ?? '';
-token.addEventListener('change', () => {
-  storageSet(sessionStorage, TOKEN_STORAGE_KEY, token.value || null);
-  loadSkins(); loadPlugins(); loadHistory(); loadUpdate();
-});
+tokenField.addEventListener('submit', (event) => { event.preventDefault(); useToken(); });
+tokenChange.addEventListener('click', () => { requireToken(); goTo('render'); token.select(); });
 for (const control of optionControls) {
   control.addEventListener('input', () => { syncOutput(control); optionsChanged(); });
   control.addEventListener('change', () => { syncOutput(control); optionsChanged(); });
 }
-moreCount.dataset.i18nN = String(new Set(optionControls.filter((control) => drawer.contains(control)).map((control) => control.dataset.option)).size);
-drop.addEventListener('dragover', (event) => { event.preventDefault(); drop.classList.add('drag'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-drop.addEventListener('drop', (event) => { event.preventDefault(); drop.classList.remove('drag'); upload(event.dataTransfer.files[0]); });
 fileInput.addEventListener('change', () => { const file = fileInput.files[0]; fileInput.value = ''; upload(file); });
 cancelButton.addEventListener('click', cancelJob);
 retryButton.addEventListener('click', () => { if (lastFile) upload(lastFile); else resetJob(); });
 anotherButton.addEventListener('click', resetJob);
-doneAnother.addEventListener('click', resetJob);
 downloadButton.addEventListener('click', () => downloadVideo(jobId));
+detailsOpen.addEventListener('click', () => showDetails(jobDetails.hidden));
+detailsClose.addEventListener('click', () => { showDetails(false); detailsOpen.focus(); });
 jobVideo.addEventListener('error', () => refreshVideoSource(jobVideo));
-moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); });
-drawerClose.addEventListener('click', () => drawer.close());
-drawer.addEventListener('click', (event) => { if (event.target === drawer) drawer.close(); });
+for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
+jobVideo.addEventListener('play', wakeFilm);
+for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render') toggleFilm(); });
+playToggle.addEventListener('click', toggleFilm);
+muteToggle.addEventListener('click', () => { jobVideo.muted = !jobVideo.muted; });
+fullscreenButton.addEventListener('click', openFullscreen);
+document.addEventListener('fullscreenchange', () => { jobVideo.controls = document.fullscreenElement === jobVideo; });
+seek.addEventListener('input', () => { if (jobVideo.duration) seekFilm(Number(seek.value) / Number(seek.max) * jobVideo.duration); });
+seek.addEventListener('keydown', (event) => {
+  const step = { ArrowLeft: -FILM_STEP_S, ArrowDown: -FILM_STEP_S, ArrowRight: FILM_STEP_S, ArrowUp: FILM_STEP_S }[event.key];
+  if (!step || !jobVideo.duration) return;
+  event.preventDefault(); seekFilm(jobVideo.currentTime + step);
+});
+for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, wakeFilm);
+moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); syncInsets(); });
+presetsOpen.addEventListener('click', () => { presetsDialog.showModal(); syncInsets(); });
+for (const [dialog, close] of [[drawer, drawerClose], [presetsDialog, presetsClose]]) {
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (event) => { if (event.target === dialog && !isInside(dialog, event)) dialog.close(); });
+  dialog.addEventListener('close', syncInsets);
+}
 settingsSearch.addEventListener('input', filterSettings);
-presetSave.addEventListener('click', savePreset);
+presetForm.addEventListener('submit', (event) => { event.preventDefault(); savePreset(); });
 presetReset.addEventListener('click', () => { applyOptions(DEFAULT_OPTIONS); activePreset = null; renderPresets(); showPreset('presets.resetDone', {}); });
 historyRefresh.addEventListener('click', () => loadHistory());
 skinFile.addEventListener('change', () => { const file = skinFile.files[0]; skinFile.value = ''; uploadSkin(file); });
-previewClose.addEventListener('click', () => previewDialog.close());
-previewDialog.addEventListener('click', (event) => { if (event.target === previewDialog) previewDialog.close(); });
-previewDialog.addEventListener('close', () => { previewVideo.pause(); previewVideo.removeAttribute('src'); previewVideo.load(); });
-previewVideo.addEventListener('error', () => refreshVideoSource(previewVideo));
 for (const button of languageButtons) {
   button.addEventListener('click', () => {
     storageSet(localStorage, LANGUAGE_STORAGE_KEY, button.dataset.lang);
@@ -207,23 +282,32 @@ diagDownload.addEventListener('click', downloadDiagnostics);
 diagCopy.addEventListener('click', copyDiagnostics);
 diagIssue.addEventListener('click', openIssue);
 diagSend.addEventListener('click', sendDiagnostics);
+updateOpen.addEventListener('click', () => showUpdate(updateBanner.hidden));
 updateApply.addEventListener('click', applyUpdate);
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (!updateBanner.hidden) { showUpdate(false); updateOpen.focus(); } else if (!jobDetails.hidden) { showDetails(false); detailsOpen.focus(); }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!updateBanner.hidden && !updateBusy && !updateBanner.contains(event.target) && !updateOpen.contains(event.target)) showUpdate(false);
+});
 window.addEventListener('hashchange', () => showRoute(true));
-// Dropping a file anywhere else must not navigate away; on the Skins page an .osk dropped anywhere is installed.
-window.addEventListener('dragover', (event) => {
-  event.preventDefault();
-  if (route === 'skins') skinDrop.classList.add('drag');
-});
-window.addEventListener('dragleave', (event) => { if (!event.relatedTarget) skinDrop.classList.remove('drag'); });
+// A file can be dropped anywhere: an .osk is a skin, anything else is meant to be a replay.
+window.addEventListener('dragover', (event) => { event.preventDefault(); showDragging(true); });
+window.addEventListener('dragleave', (event) => { if (!event.relatedTarget) showDragging(false); });
 window.addEventListener('drop', (event) => {
-  event.preventDefault();
-  skinDrop.classList.remove('drag');
-  if (route === 'skins') uploadSkin(event.dataTransfer?.files[0]);
+  event.preventDefault(); showDragging(false);
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  if (route === 'skins' || file.name.toLowerCase().endsWith('.osk')) { goTo('skins'); uploadSkin(file); } else { goTo('render'); upload(file); }
 });
+new ResizeObserver(() => { syncInsets(); stage.layout(); }).observe(stageBox);
+new ResizeObserver(() => strip.layout()).observe($('#strip'));
 
 restoreOptions();
 renderPresets();
 setLanguage(detectLanguage());
+restoreJob();
 showRoute(false);
 loadHealth();
 setInterval(loadHealth, HEALTH_REFRESH_MS);
@@ -233,25 +317,148 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 loadSkins();
 loadPlugins();
 loadHistory();
-resumeJob();
 
-// ---- routing ----
-function routeFromHash() {
-  const name = /^#\/([a-z]+)$/.exec(window.location.hash)?.[1];
-  return ROUTES.includes(name) ? name : DEFAULT_ROUTE;
+// ---- routing: #/render, #/render/<id of a render>, #/history, #/skins, #/diagnostics ----
+function readHash() {
+  const [, name, id] = /^#\/([a-z]+)(?:\/([a-f0-9-]{36}))?$/i.exec(window.location.hash) ?? [];
+  const known = ROUTES.includes(name) ? name : DEFAULT_ROUTE;
+  return { name: known, id: known === 'render' && id ? id : null };
+}
+function goTo(name) {
+  if (route !== name) window.location.hash = name === 'render' ? renderHash() : `#/${name}`;
+}
+function renderHash() {
+  return jobId ? `#/render/${jobId}` : '#/render';
 }
 function showRoute(moveFocus) {
-  const next = routeFromHash();
-  if (next === route) return;
-  route = next;
+  const next = readHash();
+  const changed = next.name !== route;
+  if (next.name === 'render' && next.id !== jobId && !uploading) { if (next.id) openJob(next.id); else closeJob(); }
+  if (!changed) return;
+  route = next.name;
+  document.body.dataset.view = route;
   for (const [name, view] of Object.entries(views)) view.hidden = name !== route;
   for (const tab of tabs) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
+  if (route !== 'render') { jobVideo.pause(); showDetails(false); }
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
+  renderBlocks(); syncInsets(); syncPicture();
   if (moveFocus) [...views[route].querySelectorAll('h1')].find((heading) => heading.offsetParent !== null)?.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
+}
+function showDragging(dragging) {
+  document.body.dataset.dragging = String(dragging);
+  dropTitle.dataset.i18n = dragging ? 'render.release' : 'render.title';
+  dropTitle.textContent = dragging ? t('render.release') : t('render.title');
+}
+
+// ---- the picture: the map, background and replay of one render ----
+/** `{ scene, url }` of a render, or null when the server no longer has its map. Successes are kept. */
+function loadPicture(id) {
+  if (pictures.has(id)) return pictures.get(id);
+  const pending = fetchPicture(id).catch(() => null);
+  pictures.set(id, pending);
+  pending.then((found) => { if (!found) pictures.delete(id); });
+  for (const [old, kept] of [...pictures].slice(0, Math.max(0, pictures.size - PICTURES_KEPT))) {
+    if (old === picture.id || bands.has(old)) continue;
+    pictures.delete(old);
+    kept.then((found) => { if (found?.url) URL.revokeObjectURL(found.url); });
+  }
+  return pending;
+}
+async function fetchPicture(id) {
+  const response = await api(`/api/renders/${id}/scene`, { cache: 'no-store' });
+  const scene = await readJson(response);
+  if (!response.ok || !Array.isArray(scene?.objects)) return null;
+  const background = scene.background ? await api(`/api/renders/${id}/background`) : null;
+  return { scene, url: background?.ok ? URL.createObjectURL(await background.blob()) : null };
+}
+async function decodeImage(url) {
+  if (!url) return null;
+  const image = new Image();
+  image.src = url;
+  try { await image.decode(); return image; } catch { return null; }
+}
+/** Options the picture is drawn with: those of the render on screen, or what is set for the next one. */
+function pictureOptions() {
+  return route === 'render' && jobShown ? currentJob?.options ?? renderOptions() : renderOptions();
+}
+function wantedPictures() {
+  if (route === 'render' && jobShown) return currentJob && MAPPED_STATUSES.includes(currentJob.status) ? [currentJob.id] : [];
+  return (historyItems ?? []).filter((item) => item.beatmap).slice(0, PICTURE_TRIES).map((item) => item.id);
+}
+async function syncPicture() {
+  if (route !== 'render' && route !== 'skins') { stage.stop(); motionKey = null; return; }
+  const ids = wantedPictures();
+  // Before the first answer about past renders nobody knows whether there is a picture.
+  if (!ids.length && historyItems === null && !historyMessage && !jobShown) return;
+  const key = JSON.stringify([ids, jobShown && !picture.scene ? currentJob?.status : null]);
+  if (key !== pictureKey) {
+    pictureKey = key;
+    let found = null;
+    let id = null;
+    for (id of ids) { found = await loadPicture(id); if (found || key !== pictureKey) break; }
+    if (key !== pictureKey) return;
+    if (!found) id = null;
+    if (id !== picture.id || !found) {
+      const image = await decodeImage(found?.url);
+      if (key !== pictureKey) return;
+      picture = { id, scene: found?.scene ?? null };
+      motionKey = null;
+      stage.show(picture.scene, image);
+    }
+    document.body.dataset.picture = picture.scene ? 'map' : 'none';
+    stageBox.dataset.shown = String(Boolean(picture.scene));
+  }
+  syncOptions();
+}
+/** Everything about the picture that follows from the options, the skin and the state of the job. */
+async function syncOptions() {
+  const options = pictureOptions();
+  stage.setOptions(options);
+  renderScore(options); renderStrip(options); syncMotion();
+  const skin = await loadSkin(options.skin ?? 'default');
+  if (pictureOptions().skin === options.skin && stage.painter.skin !== skin) { stage.setSkin(skin); renderStrip(options); }
+}
+function syncMotion() {
+  const { scene } = picture;
+  const data = jobShown && route === 'render' ? currentJob : null;
+  const key = JSON.stringify([picture.id, route === 'render' && jobShown, data?.status, data?.status === 'rendering' ? [data.progress, data.speed] : null, !jobVideo.hidden]);
+  if (!scene || key === motionKey) return;
+  motionKey = key;
+  if (!(route === 'render' && jobShown)) { stage.play(bestMoment(scene)); return; }
+  if (!jobVideo.hidden) { stage.stop(); return; }
+  const at = (progress) => { const { start, end } = songSpan(scene); return start + (end - start) * Math.min(100, progress) / 100; };
+  if (data?.status === 'rendering') stage.follow(at(percent(data.progress)), at(percent(data.progress) + 1), typeof data.speed === 'number' ? data.speed : 1);
+  else if (['failed', 'cancelled'].includes(data?.status) && percent(data.progress) > 0) stage.hold(at(percent(data.progress)));
+  else stage.hold(bestMoment(scene));
+}
+function syncInsets() {
+  // A phone on its side: the picture stands beside the title instead of above it.
+  const low = LOW.matches ? { ...INSETS.low, left: stageBox.clientWidth * LOW_LEFT_SHARE } : null;
+  const base = low ?? (PHONE.matches ? INSETS.phone : INSETS[route] ?? INSETS.render);
+  const panel = [drawer, presetsDialog].find((dialog) => dialog.open) ?? (jobDetails.hidden ? null : jobDetails);
+  const noticeRow = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--notice-row'));
+  stage.setInsets({ left: 0, ...base, top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 });
+}
+function renderScore(options) {
+  const play = route === 'render' && !tokenNeeded && jobVideo.hidden ? picture.scene?.play : null;
+  score.hidden = !play || options.showScore === false;
+  if (score.hidden) return;
+  scoreValue.replaceChildren(...groupsOfThree(play.score).map((group) => element('span', '', group)));
+  scoreAccuracy.textContent = `${(play.accuracy * 100).toFixed(2)}%`;
+}
+function renderStrip(options) {
+  if (jobView.hidden) return;
+  const { scene } = picture;
+  const videoMs = jobVideoUrl && jobVideo.duration ? jobVideo.duration * 1000 : 0;
+  const colors = comboColors(scene, stage.painter.skin, options);
+  const key = JSON.stringify([picture.id, videoMs, colors]);
+  if (strip.key === key) return;
+  strip.key = key;
+  strip.show(scene, colors, scene ? songSpan(scene, videoMs) : null);
 }
 
 // ---- render options, presets ----
@@ -292,6 +499,7 @@ function applyOptions(options) {
   }
   syncBloomOverride();
   rememberOptions();
+  if (route) syncOptions();
 }
 function syncOutput(control) {
   if (control === skipIntro) { renderSwitchState(); return; }
@@ -310,6 +518,7 @@ function syncBloomOverride() {
 function optionsChanged() {
   syncBloomOverride();
   rememberOptions();
+  syncOptions();
   if (activePreset && JSON.stringify(presets()[activePreset]) !== JSON.stringify(renderOptions())) { activePreset = null; renderPresets(); }
 }
 function rememberOptions() {
@@ -329,13 +538,12 @@ function renderPresets() {
   const names = Object.keys(presets()).sort((a, b) => a.localeCompare(b));
   if (!names.includes(activePreset)) activePreset = null;
   presetList.replaceChildren(...names.map((name) => {
-    const group = element('span', 'chip-group');
-    const chip = button(name, name === activePreset ? 'chip on' : 'chip', () => loadPreset(name));
-    chip.setAttribute('aria-pressed', String(name === activePreset));
-    const remove = iconButton('i-x', t('presets.delete', { name }), 'chip-x', () => deletePreset(name));
-    group.append(chip, remove);
-    return group;
-  }), presetSave);
+    const entry = element('li', '');
+    const load = button(name, '', () => loadPreset(name));
+    load.setAttribute('aria-pressed', String(name === activePreset));
+    entry.append(load, iconButton('i-x', t('presets.delete', { name }), 'plain-icon', () => deletePreset(name)));
+    return entry;
+  }));
 }
 function loadPreset(name) {
   const options = presets()[name];
@@ -345,12 +553,12 @@ function loadPreset(name) {
   showPreset('presets.applied', { name });
 }
 function savePreset() {
-  const name = window.prompt(t('presets.namePrompt'), activePreset ?? '')?.trim().slice(0, 40);
-  if (!name) return;
+  const name = presetName.value.trim().slice(0, presetName.maxLength);
+  if (!name) { presetName.focus(); return; }
   const all = presets();
   all[name] = renderOptions();
   if (!storageSet(localStorage, PRESETS_STORAGE_KEY, JSON.stringify(all))) { showPreset('presets.storageFailed', {}, 'error'); return; }
-  activePreset = name; renderPresets();
+  activePreset = name; presetName.value = ''; renderPresets();
   showPreset('presets.saved', { name });
 }
 function deletePreset(name) {
@@ -387,14 +595,22 @@ function filterSettings() {
 }
 
 // ---- render job ----
+/** Which of the three things stands on the picture: the token, the next render, or a render. */
+function renderBlocks() {
+  tokenField.hidden = !tokenNeeded;
+  renderIdle.hidden = tokenNeeded || jobShown;
+  jobView.hidden = tokenNeeded || !jobShown;
+  if (!jobShown) showDetails(false);
+  tokenSection.hidden = !token.value;
+  for (const tab of tabs) if (tab.dataset.route === 'render') tab.href = renderHash();
+}
 async function upload(file) {
   if (!file || uploading) return;
-  lastFile = file;
-  stopJobPolling();
-  jobId = null; currentJob = null; jobProblem = null; uploading = true;
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
-  showJobView(file.name);
-  renderJob();
+  lastFile = file; jobFileName = file.name;
+  leaveJob();
+  uploading = true; jobShown = true;
+  window.history.replaceState(null, '', '#/render');
+  renderBlocks(); renderJob();
   const form = new FormData();
   form.append('options', JSON.stringify(renderOptions()));
   form.append('replay', file);
@@ -409,28 +625,40 @@ async function upload(file) {
   }
   jobId = data.id;
   storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId);
+  if (route === 'render') window.history.replaceState(null, '', renderHash());
   currentJob = { id: jobId, status: data.status ?? 'resolving', progress: 0 };
-  renderJob();
+  renderBlocks(); renderJob();
   startJobPolling();
   loadHistory();
 }
-function resumeJob() {
+/** After a reload #/render goes on with the render this tab was showing. */
+function restoreJob() {
   const stored = storageGet(sessionStorage, ACTIVE_JOB_STORAGE_KEY);
-  if (!stored || !/^[a-f0-9-]{36}$/i.test(stored)) return;
-  jobId = stored;
-  showJobView('');
+  const at = readHash();
+  if (stored && JOB_ID.test(stored) && at.name === 'render' && !at.id) window.history.replaceState(null, '', `#/render/${stored}`);
+}
+function openJob(id) {
+  leaveJob();
+  jobId = id; jobShown = true; lastFile = null; jobFileName = '';
+  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, id);
+  renderBlocks(); renderJob();
   startJobPolling();
 }
-function showJobView(fileName) {
-  jobTitle.dataset.fileName = fileName;
-  renderIdle.hidden = true; jobView.hidden = false;
+function closeJob() {
+  leaveJob();
+  jobShown = false; lastFile = null; jobFileName = '';
+  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
+  renderBlocks(); syncPicture();
+}
+function leaveJob() {
+  stopJobPolling();
+  jobId = null; currentJob = null; jobProblem = null; jobOffline = false; spokenStatus = null;
+  setJobVideo(null);
 }
 function resetJob() {
-  stopJobPolling();
-  jobId = null; currentJob = null; jobProblem = null; lastFile = null;
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
-  setJobVideo(null);
-  jobView.hidden = true; renderIdle.hidden = false;
+  // The address decides what is shown; without a change there the job is closed here.
+  closeJob();
+  if (window.location.hash !== '#/render') window.location.hash = '#/render';
   fileInput.focus();
 }
 function startJobPolling() {
@@ -445,11 +673,16 @@ async function pollJob() {
   const id = jobId;
   if (!id) return;
   let response;
-  try { response = await api(`/api/renders/${id}`, { cache: 'no-store' }); } catch { return; } // offline for a moment: keep polling
+  try { response = await api(`/api/renders/${id}`, { cache: 'no-store' }); } catch {
+    // Offline for a moment: say so and keep polling.
+    if (id === jobId && !jobOffline) { jobOffline = true; renderJob(); }
+    return;
+  }
   const data = await readJson(response);
   if (id !== jobId) return;
+  jobOffline = false;
   if (!response.ok || typeof data?.status !== 'string') {
-    jobProblem = data?.error ?? { key: 'errors.INTERNAL_ERROR' };
+    jobProblem = response.status === 404 ? { key: 'job.notFound' } : data?.error ?? { key: 'errors.INTERNAL_ERROR' };
     if (response.status === 404 || response.status === 401) {
       stopJobPolling();
       if (response.status === 404) storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
@@ -471,95 +704,98 @@ async function cancelJob() {
   try {
     const response = await api(`/api/renders/${jobId}`, { method: 'DELETE' });
     if (!response.ok) jobProblem = (await readJson(response))?.error ?? { key: 'errors.INTERNAL_ERROR' };
-  } catch { jobProblem = { key: 'job.uploadFailed' }; }
+  } catch { jobProblem = { key: 'job.unreachable' }; }
   cancelButton.disabled = false;
   await pollJob();
 }
 function renderJob() {
-  if (jobView.hidden) return;
+  if (!jobShown) return;
   const data = currentJob;
-  const status = uploading ? 'uploaded' : data?.status ?? null;
+  const status = uploading ? 'uploading' : data?.status ?? null;
   const problem = data?.error ?? jobProblem;
   const completed = status === 'completed' && typeof data?.previewUrl === 'string';
   const failed = status === 'failed' || status === 'cancelled' || (!data && Boolean(problem));
-  const title = data?.beatmap?.title ? fullMapTitle(data.beatmap) : jobTitle.dataset.fileName || t('job.untitled');
-  const sub = jobSubline(data);
+  const finished = TERMINAL_STATUSES.includes(status) || (failed && !jobTimer);
 
-  const hours = retentionHours(data);
-  let heading = t('job.activeTitle');
-  let lede = t('job.activeLede');
-  if (completed) { heading = t('job.doneTitle'); lede = t('job.doneLede', { hours }); }
-  else if (status === 'completed') { heading = t('job.doneTitle'); lede = t('job.expiredLede'); }
-  else if (status === 'cancelled') { heading = t('job.cancelledTitle'); lede = t('job.failedLede'); }
-  else if (failed) { heading = t('job.failedTitle'); lede = t('job.failedLede'); }
-  else if (status === 'rendering' || status === 'finalizing') heading = t('job.renderingTitle');
-  jobHeading.textContent = heading;
-  jobLede.textContent = lede;
-
-  jobCard.hidden = completed;
-  jobResult.hidden = !completed;
-  jobTitle.textContent = title; jobSub.textContent = sub;
-  jobTags.replaceChildren(...jobTagElements(data, false));
+  const missing = jobProblem?.key === 'job.notFound';
+  jobTitle.textContent = missing ? t('job.notFound') : data?.beatmap?.title || jobFileName || (data ? mapTitle(data.beatmap) : t('job.untitled'));
+  detailsOpen.disabled = !data;
+  detailsTitle.textContent = data?.beatmap ? fullMapTitle(data.beatmap) : jobTitle.textContent;
+  jobFacts.replaceChildren(...factRows(renderFacts(data)));
+  jobLede.textContent = finished || uploading ? '' : t('job.activeLede');
 
   const value = status === 'completed' ? 100 : percent(data?.progress);
-  progressFill.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - value / 100));
-  progressBar.dataset.state = failed ? 'error' : status ?? 'uploaded';
+  progressBar.dataset.state = failed ? 'error' : status ?? 'uploading';
   progressBar.setAttribute('aria-valuenow', String(value));
-  progressPercent.textContent = `${value}%`;
-  progressState.textContent = status
-    ? t(`job.ring.${status}`, { position: data?.queuePosition ?? '?' }, status)
-    : failed ? t('job.ring.failed') : '';
-  progressSpeed.textContent = typeof data?.speed === 'number' ? `${data.speed.toFixed(2)}x` : '–';
-  progressEta.textContent = typeof data?.eta === 'string' && data.eta ? data.eta : '–';
-  progressLength.textContent = typeof data?.beatmap?.length === 'number' ? formatDuration(data.beatmap.length * 1000) : '–';
 
-  const current = status === null ? 0 : STEP_OF_STATUS[status] ?? stepBeforeFailure(data);
+  const current = status === null || uploading ? 0 : STEP_OF_STATUS[status] ?? stepBeforeFailure(data);
   steps.forEach((step, index) => {
     let state = 'todo';
     if (status === 'completed' || index < current) state = 'done';
     else if (index === current) state = failed ? 'error' : 'active';
     step.dataset.state = state;
-    const label = step.querySelector('.step-label');
-    const detail = STEPS[index] === 'queued' && status === 'queued' && data?.queuePosition ? ` #${data.queuePosition}` : '';
-    label.textContent = t(`job.steps.${STEPS[index]}`) + detail;
+    step.querySelector('.step-label').textContent = t(`job.steps.${STEPS[index]}`);
     if (state === 'active') step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
   });
-  jobStatus.textContent = status
-    ? t(`status.${status}`, { position: data?.queuePosition ?? '?', progress: percent(data?.progress) }, status)
-    : '';
 
-  jobError.hidden = !problem && status !== 'cancelled';
+  const said = jobOffline ? t('job.offline') : statusText(status, data);
+  if (spokenStatus !== `${jobOffline} ${status} ${currentLanguage}`) { spokenStatus = `${jobOffline} ${status} ${currentLanguage}`; jobStatus.textContent = said; }
+  if (!completed) {
+    const rendering = status === 'rendering' && !jobOffline;
+    progressPercent.textContent = rendering ? `${value}%` : status === 'completed' ? t('job.expired') : said;
+    progressState.textContent = rendering && data.eta ? t('job.timeLeft', { time: remaining(data.eta) }) : '';
+  }
+  jobError.hidden = missing || (!problem && status !== 'cancelled');
   jobErrorText.textContent = problem ? errorText(problem) : status === 'cancelled' ? t('job.cancelled') : '';
+  jobLine.hidden = missing || !jobError.hidden;
+
   cancelButton.hidden = !data || uploading || TERMINAL_STATUSES.includes(status);
   retryButton.hidden = !(Boolean(problem || status === 'cancelled') && lastFile && !FILE_ERRORS.includes(problem?.code));
-  anotherButton.hidden = !(TERMINAL_STATUSES.includes(status) || (problem && !jobTimer));
+  downloadButton.hidden = !completed;
+  anotherButton.hidden = uploading;
+  // One white button: download, else try again, else the next replay.
+  anotherButton.className = completed || !retryButton.hidden ? 'glass' : 'primary';
+  player.hidden = !completed; seek.hidden = !completed; progressBar.hidden = !data && failed;
 
   setJobVideo(completed ? data.previewUrl : null);
-  if (completed) {
-    doneBadge.textContent = data.renderMs ? t('job.doneIn', { duration: formatDuration(data.renderMs) }) : t('status.completed');
-    doneTitle.textContent = title; doneSub.textContent = sub;
-    doneTags.replaceChildren(...jobTagElements(data, true));
-  }
+  if (completed) renderFilm(); else strip.set(value / 100);
+  syncPicture();
 }
-function jobSubline(data) {
-  return [
-    data?.beatmap?.creator ? t('job.mappedBy', { creator: data.beatmap.creator }) : null,
-    data?.player ? t('job.by', { player: data.player }) : null,
-  ].filter(Boolean).join(' · ');
+function statusText(status, data) {
+  if (status === null) return '';
+  return t(`status.${status}`, { position: data?.queuePosition || '?', progress: percent(data?.progress) }, status);
 }
-function jobTagElements(data, withSize) {
+/** Facts about a render, for its details and for the history: [label, value] pairs, only what is known. */
+function renderFacts(data) {
   if (!data) return [];
-  const mods = (data.mods ?? '').match(/[A-Z0-9]{2}/g) ?? [];
-  const tags = mods.map((mod) => element('span', 'tag mod', mod));
-  if (data.output?.height) tags.push(element('span', 'tag', `${data.output.height}p`));
-  if (data.output?.encoder) tags.push(element('span', 'tag', encoderLabel(data.output.encoder)));
-  if (withSize && typeof data.videoBytes === 'number') tags.push(element('span', 'tag', formatSize(data.videoBytes)));
-  if (withSize && typeof data.avgSpeed === 'number') tags.push(element('span', 'tag', t('history.avgSpeed', { speed: data.avgSpeed.toFixed(2) })));
-  return tags;
+  const encoder = data.output?.encoder ?? data.encoder;
+  return [
+    [t('facts.mapper'), data.beatmap?.creator],
+    [t('facts.player'), data.player],
+    [t('facts.mods'), data.mods],
+    [t('facts.length'), typeof data.beatmap?.length === 'number' ? formatClock(data.beatmap.length) : null],
+    [t('settings.output.resolution'), data.output?.height ? `${data.output.height}p` : data.resolution],
+    [t('diagnostics.renderer.encoder'), encoder ? encoderLabel(encoder) : null],
+    [t('facts.speed'), typeof data.speed === 'number' ? `${data.speed.toFixed(2)}×` : null],
+    [t('facts.renderTime'), data.renderMs ? spokenDuration(data.renderMs / 1000) : null],
+    [t('facts.averageSpeed'), typeof data.avgSpeed === 'number' ? `${data.avgSpeed.toFixed(2)}×` : null],
+    [t('facts.size'), typeof data.videoBytes === 'number' ? formatSize(data.videoBytes) : null],
+    [t('facts.keptUntil'), data.status === 'completed' && !data.filesDeleted && data.expiresAt > Date.now() ? formatTime(data.expiresAt) : null],
+  ].filter(([, value]) => value);
 }
-function retentionHours(data) {
-  if (typeof data?.expiresAt !== 'number' || typeof data?.completedAt !== 'number') return '24';
-  return String(Math.max(1, Math.round((data.expiresAt - data.completedAt) / 3_600_000)));
+function factRows(facts) {
+  return facts.map(([label, value]) => {
+    const row = element('div', '');
+    row.append(element('dt', '', label), element('dd', '', value));
+    return row;
+  });
+}
+function showDetails(open) {
+  if (jobDetails.hidden === !open) return;
+  jobDetails.hidden = !open;
+  detailsOpen.setAttribute('aria-expanded', String(open));
+  if (open) detailsClose.focus({ preventScroll: true });
+  syncInsets();
 }
 function stepBeforeFailure(data) {
   // A failed job doesn't say where it stopped: rendering errors happened while rendering, the rest before the queue.
@@ -568,27 +804,12 @@ function stepBeforeFailure(data) {
   if (data.startedAt) return 4;
   return data.beatmap ? 3 : 1;
 }
-function setJobVideo(url) {
-  if (url === jobVideoUrl) return;
-  // A new signed URL for the same video (each poll signs again) must not restart playback.
-  if (url && jobVideoUrl && url.split('?')[0] === jobVideoUrl.split('?')[0]) { jobVideoUrl = url; return; }
-  jobVideoUrl = url;
-  if (url) { jobVideo.dataset.id = jobId; jobVideo.dataset.retried = 'false'; jobVideo.src = url; } else { jobVideo.removeAttribute('src'); jobVideo.load(); }
-}
-async function refreshVideoSource(video) {
-  // Signed links expire; fetch a fresh one once per failure.
-  const id = video.dataset.id;
-  if (!id || video.dataset.retried === 'true') return;
-  video.dataset.retried = 'true';
-  const url = await freshVideoUrl(id);
-  if (url) video.src = url;
-}
-async function freshVideoUrl(id) {
-  try {
-    const response = await api(`/api/renders/${id}`, { cache: 'no-store' });
-    const data = await readJson(response);
-    return response.ok && typeof data?.previewUrl === 'string' ? data.previewUrl : null;
-  } catch { return null; }
+/** danser writes the time left as 1h2m3s or 2:03. */
+function remaining(eta) {
+  const clock = /^(?:(\d+):)?(\d+):(\d+)$/.exec(eta.trim());
+  const units = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/.exec(eta.trim());
+  const [hours, minutes, seconds] = (clock ?? units ?? []).slice(1).map((part) => Number(part ?? 0));
+  return hours === undefined ? eta : spokenDuration(hours * 3600 + minutes * 60 + seconds);
 }
 async function downloadVideo(id) {
   if (!id) return;
@@ -607,7 +828,81 @@ function percent(value) {
   return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
 }
 
-// ---- history ----
+// ---- the finished video: it takes the place of the picture, the song along the bottom is its position ----
+function setJobVideo(url) {
+  if (url === jobVideoUrl) return;
+  // A new signed URL for the same video (each poll signs again) must not restart playback.
+  if (url && jobVideoUrl && url.split('?')[0] === jobVideoUrl.split('?')[0]) { jobVideoUrl = url; return; }
+  jobVideoUrl = url;
+  showFilm(false);
+  if (url) { jobVideo.dataset.id = jobId; jobVideo.dataset.retried = 'false'; jobVideo.src = url; } else { jobVideo.pause(); jobVideo.removeAttribute('src'); jobVideo.load(); }
+}
+async function refreshVideoSource(video) {
+  // Signed links expire; fetch a fresh one once per failure.
+  const id = video.dataset.id;
+  if (!id || !jobVideoUrl || video.dataset.retried === 'true') return;
+  video.dataset.retried = 'true';
+  const at = video.currentTime;
+  const url = await freshVideoUrl(id);
+  if (!url || id !== jobId) return;
+  video.src = url;
+  if (at > 0) video.currentTime = at;
+}
+async function freshVideoUrl(id) {
+  try {
+    const response = await api(`/api/renders/${id}`, { cache: 'no-store' });
+    const data = await readJson(response);
+    return response.ok && typeof data?.previewUrl === 'string' ? data.previewUrl : null;
+  } catch { return null; }
+}
+/** The map stays on screen until the video is started: its first frames are black. */
+function showFilm(shown) {
+  if (jobVideo.hidden === !shown) return;
+  jobVideo.hidden = !shown; filmShade.hidden = !shown;
+  syncMotion(); renderScore(pictureOptions()); renderFilm();
+}
+function toggleFilm() {
+  if (!jobVideoUrl) return;
+  if (jobVideo.paused) { showFilm(true); jobVideo.play().catch(() => { /* renderFilm shows it is not playing */ }); } else jobVideo.pause();
+}
+function seekFilm(seconds) {
+  showFilm(true);
+  jobVideo.currentTime = Math.max(0, Math.min(jobVideo.duration, seconds));
+  renderFilm();
+}
+function openFullscreen() {
+  showFilm(true);
+  if (jobVideo.requestFullscreen) jobVideo.requestFullscreen().catch(() => { /* refused by the browser */ });
+  else jobVideo.webkitEnterFullscreen?.();
+}
+function renderFilm() {
+  if (!jobVideoUrl) { document.body.dataset.film = ''; return; }
+  const playing = !jobVideo.paused && !jobVideo.ended;
+  const duration = Number.isFinite(jobVideo.duration) ? jobVideo.duration : 0;
+  const share = duration ? jobVideo.currentTime / duration : 0;
+  playIcon.setAttribute('href', playing ? '#i-pause' : '#i-play');
+  playToggle.setAttribute('aria-label', playing ? t('player.pause') : t('player.play'));
+  muteIcon.setAttribute('href', jobVideo.muted ? '#i-muted' : '#i-sound');
+  muteToggle.setAttribute('aria-label', jobVideo.muted ? t('player.unmute') : t('player.mute'));
+  progressPercent.textContent = formatClock(jobVideo.currentTime);
+  progressState.textContent = duration ? formatClock(duration) : '';
+  seek.value = String(share * Number(seek.max));
+  seek.setAttribute('aria-valuetext', t('player.at', { time: formatClock(jobVideo.currentTime), length: formatClock(duration) }));
+  renderStrip(pictureOptions());
+  strip.set(share);
+  cancelAnimationFrame(filmFrame);
+  if (playing) filmFrame = requestAnimationFrame(renderFilm); else wakeFilm();
+}
+/** While the video runs and nobody touches anything, only the video is left on screen. */
+function wakeFilm() {
+  clearTimeout(filmIdle);
+  document.body.dataset.film = '';
+  if (jobVideoUrl && !jobVideo.paused && !jobVideo.hidden) {
+    filmIdle = setTimeout(() => { if (!jobVideo.paused && jobDetails.hidden && route === 'render') document.body.dataset.film = 'running'; }, FILM_IDLE_MS);
+  }
+}
+
+// ---- history: each render is a row with its own map as the picture ----
 async function loadHistory(message = null) {
   try {
     const response = await api(`/api/renders?limit=${HISTORY_LIMIT}`, { cache: 'no-store' });
@@ -617,64 +912,99 @@ async function loadHistory(message = null) {
     else { historyItems = data.renders; historyMessage = message; }
   } catch { historyMessage = { key: 'history.failed' }; }
   renderHistory();
+  if (!jobShown) syncPicture();
   clearTimeout(historyTimer);
   if (route === 'history' && historyItems?.some((item) => !TERMINAL_STATUSES.includes(item.status))) {
     historyTimer = setTimeout(() => loadHistory(), HISTORY_POLL_MS);
   }
 }
 function renderHistory() {
+  const items = historyItems ?? [];
   historyStatus.textContent = historyMessage ? errorText(historyMessage) : '';
-  historyStatus.dataset.tone = historyMessage ? 'error' : '';
-  historyEmpty.hidden = !(Array.isArray(historyItems) && historyItems.length === 0);
-  historyList.replaceChildren(...(historyItems ?? []).map(historyEntry));
+  historyEmpty.hidden = !(Array.isArray(historyItems) && items.length === 0);
+  historyHint.hidden = items.length === 0;
+  for (const id of [...bands.keys()]) if (!items.some((item) => item.id === id)) bands.delete(id);
+  const entries = items.map(historyBand);
+  // Rows stay in the page while they are only updated: focus and pictures survive the next answer.
+  if (entries.length !== historyList.children.length || entries.some((entry, index) => entry !== historyList.children[index])) historyList.replaceChildren(...entries);
 }
-function historyEntry(item) {
-  const entry = element('li', 'hrow');
-  entry.dataset.status = item.status;
-  const finished = TERMINAL_STATUSES.includes(item.status);
-  const thumb = element('span', item.videoAvailable ? 'thumb' : 'thumb gone');
-  thumb.setAttribute('aria-hidden', 'true');
-  const info = element('div', 'hinfo');
-  const title = element('h2', 'htitle', fullMapTitle(item.beatmap));
-  title.title = title.textContent;
-  const meta = element('p', 'hmeta');
-  const facts = [
-    relativeTime(item.createdAt), item.resolution, encoderLabel(item.encoder),
-    item.error ? errorText(item.error) : item.renderMs ? t('history.renderTime', { duration: formatDuration(item.renderMs) }) : null,
-    typeof item.avgSpeed === 'number' ? t('history.avgSpeed', { speed: item.avgSpeed.toFixed(2) }) : null,
-    item.videoAvailable && typeof item.videoBytes === 'number' ? formatSize(item.videoBytes) : null,
-  ];
-  if (item.player || item.mods) facts.splice(1, 0, [item.player, item.mods].filter(Boolean).join(' · '));
-  meta.append(...facts.filter(Boolean).map((text) => element('span', '', text)));
-  info.append(title, meta);
-  const pill = element('span', 'pill', historyStatusText(item));
-  pill.dataset.tone = item.status === 'completed' && item.videoAvailable ? 'ok'
-    : item.status === 'failed' ? 'bad' : finished ? 'muted' : 'run';
-  if (finished && item.expiresAt && !item.filesDeleted) pill.title = t('history.expires', { time: formatTime(item.expiresAt) });
-  const actions = element('div', 'hact');
-  if (finished) {
-    const preview = iconButton('i-eye', t('history.preview'), 'ibtn', () => openPreview(item));
-    const download = iconButton('i-dl', t('history.download'), 'ibtn', () => downloadVideo(item.id));
-    const remove = iconButton('i-del', t('history.deleteFiles'), 'ibtn', () => deleteHistoryFiles(item.id));
-    preview.disabled = !item.videoAvailable; download.disabled = !item.videoAvailable; remove.disabled = Boolean(item.filesDeleted);
-    actions.append(preview, download, remove);
+function historyBand(item) {
+  let band = bands.get(item.id);
+  if (!band) {
+    const entry = element('li', 'band');
+    const image = document.createElement('img');
+    image.alt = '';
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    const [info, actions] = [element('div', 'hinfo'), element('div', 'hact')];
+    entry.append(image, canvas, info, actions);
+    entry.dataset.picture = 'none';
+    band = { entry, image, canvas, info, actions, strip: new Strip(canvas, { marker: false }), open: false, drawn: '', acted: '', pictured: false };
+    bands.set(item.id, band);
+    bandSizes.observe(canvas);
   }
-  entry.append(thumb, info, pill, actions);
-  return entry;
+  band.item = item;
+  // The map arrives while the render waits for its turn.
+  if (!band.pictured && MAPPED_STATUSES.includes(item.status) && item.beatmap) { band.pictured = true; bandPictures.observe(band.entry); }
+  renderBand(band);
+  return band.entry;
 }
-function historyStatusText(item) {
-  if (item.status === 'completed') return item.videoAvailable ? t('history.done') : t('history.deleted');
-  if (item.status === 'failed') return t('status.failed');
-  if (item.status === 'cancelled') return t('status.cancelled');
-  return t(`status.${item.status}`, { position: '?', progress: percent(item.progress) }, item.status);
+async function showBandPicture(band) {
+  const found = band ? await loadPicture(band.item.id) : null;
+  if (!found || bands.get(band.item.id) !== band) return;
+  band.entry.dataset.picture = 'map';
+  band.strip.show(found.scene, comboColors(found.scene, BUILT_IN_SKIN, {}));
+  renderBand(band);
+  if (!found.url) return;
+  band.image.addEventListener('load', () => band.image.classList.add('shown'), { once: true });
+  band.image.src = found.url;
 }
-async function openPreview(item) {
-  const url = await freshVideoUrl(item.id) ?? item.previewUrl;
-  if (!url) return;
-  previewTitle.textContent = fullMapTitle(item.beatmap);
-  previewVideo.dataset.id = item.id; previewVideo.dataset.retried = 'false';
-  previewVideo.src = url;
-  previewDialog.showModal();
+function renderBand(band) {
+  const { item, entry } = band;
+  const finished = TERMINAL_STATUSES.includes(item.status);
+  entry.dataset.status = item.status;
+  entry.dataset.gone = String(finished && !item.videoAvailable);
+  band.strip.set(item.status === 'completed' ? 1 : percent(item.progress) / 100);
+  const line = historyLine(item);
+  const drawn = JSON.stringify([line, band.open, currentLanguage]);
+  if (drawn !== band.drawn) {
+    band.drawn = drawn;
+    const title = element('h2', 'htitle');
+    const toggle = button(mapTitle(item.beatmap), '', () => { band.open = !band.open; renderBand(band); band.info.querySelector('button').focus({ preventScroll: true }); });
+    toggle.setAttribute('aria-expanded', String(band.open));
+    title.append(toggle);
+    const meta = element('p', 'hmeta');
+    meta.append(...line.map(([text, className]) => element('span', className, text)));
+    band.info.replaceChildren(title, meta);
+    if (band.open) {
+      const more = element('dl', 'hmore');
+      const facts = item.beatmap?.version ? [[t('facts.difficulty'), item.beatmap.version], ...renderFacts(item)] : renderFacts(item);
+      more.append(...factRows(facts));
+      band.info.append(more);
+    }
+  }
+  const acted = JSON.stringify([finished, item.videoAvailable, item.filesDeleted, currentLanguage]);
+  if (acted === band.acted) return;
+  band.acted = acted;
+  const open = () => { window.location.hash = `#/render/${item.id}`; };
+  if (!finished) { band.actions.replaceChildren(button(t('history.follow'), 'glass', open)); return; }
+  band.actions.replaceChildren(...[
+    item.videoAvailable ? iconButton('i-play', t('history.preview'), 'glass round', open) : null,
+    item.videoAvailable ? iconButton('i-dl', t('history.download'), 'glass round', () => downloadVideo(item.id)) : null,
+    item.filesDeleted ? null : iconButton('i-del', t('history.deleteFiles'), 'glass round', () => deleteHistoryFiles(item.id)),
+  ].filter(Boolean));
+}
+/** The one line under a title: when, who, how, and whatever is not as usual. */
+function historyLine(item) {
+  const running = !TERMINAL_STATUSES.includes(item.status);
+  return [
+    running ? [t(`status.${item.status}`, { position: item.queuePosition || '?', progress: percent(item.progress) }, item.status), 'now-running'] : null,
+    [relativeTime(item.createdAt), ''],
+    [item.player, ''],
+    [item.mods, ''],
+    item.error ? [errorText(item.error), 'now-running'] : item.status === 'cancelled' ? [t('status.cancelled'), ''] : null,
+    item.status === 'completed' && !item.videoAvailable ? [t('history.deleted'), ''] : null,
+  ].filter((part) => part?.[0]);
 }
 async function deleteHistoryFiles(id) {
   if (!window.confirm(t('history.confirmDelete'))) return;
@@ -694,17 +1024,29 @@ function formatTime(value) {
 }
 function relativeTime(value) {
   if (typeof value !== 'number') return '';
-  const minutes = Math.round((value - Date.now()) / 60_000);
+  const minutes = Math.min(0, Math.round((value - Date.now()) / 60_000));
   if (Math.abs(minutes) >= 24 * 60) return formatTime(value);
   const format = new Intl.RelativeTimeFormat(currentLanguage, { numeric: 'auto' });
+  if (minutes === 0) return format.format(0, 'second');
   return Math.abs(minutes) < 60 ? format.format(minutes, 'minute') : format.format(Math.round(minutes / 60), 'hour');
 }
-function formatDuration(ms) {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+/** 3:12, for positions and lengths. */
+function formatClock(seconds) {
+  const whole = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+/** 1 min 12 s in words, for durations. */
+function spokenDuration(value) {
+  const seconds = Math.max(1, Math.round(value));
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  if (h > 0) return t('units.hours', { h, m });
+  return m > 0 ? t('units.minutes', { m, s }) : t('units.seconds', { s });
 }
 function formatSize(bytes) {
   return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+}
+function groupsOfThree(value) {
+  return String(Math.max(0, Math.round(value))).replace(/\B(?=(\d{3})+$)/g, ' ').split(' ');
 }
 
 // ---- plugins (All settings → Plugins, built from /api/plugins manifests) ----
@@ -804,7 +1146,7 @@ function pluginOptions() {
   return JSON.parse(JSON.stringify(pluginValues));
 }
 
-// ---- skins ----
+// ---- skins: the chosen one plays the map on screen ----
 async function loadSkins() {
   let names = [];
   let loaded = false;
@@ -825,32 +1167,54 @@ async function loadSkins() {
   skinSelect.value = skinNames.includes(wanted) ? wanted : 'default';
   // Keep waiting for the wanted skin while the list can't load (missing token, server down).
   if (loaded && skinSelect.dataset.wanted !== undefined) { delete skinSelect.dataset.wanted; rememberOptions(); }
-  renderSkins();
+  renderSkins(); syncOptions();
+}
+/** Colours and pictures of a skin. `only`: fetch just these elements (the small signs need four). */
+async function loadSkin(name, only = null) {
+  if (!skins.has(name)) {
+    const pending = api(`/api/skins/${encodeURIComponent(name)}`, { cache: 'no-store' })
+      .then(async (response) => (response.ok ? { ...await response.json(), images: new Map(), asked: new Map() } : BUILT_IN_SKIN))
+      .catch(() => { skins.delete(name); return BUILT_IN_SKIN; });
+    skins.set(name, pending);
+  }
+  const skin = await skins.get(name);
+  await Promise.all((only ?? Object.keys(skin.elements)).filter((element) => element in skin.elements).map((element) => {
+    if (!skin.asked.has(element)) skin.asked.set(element, loadSkinImage(name, element).then((image) => { if (image) skin.images.set(element, image); }));
+    return skin.asked.get(element);
+  }));
+  return skin;
+}
+async function loadSkinImage(name, element) {
+  try {
+    const response = await api(`/api/skins/${encodeURIComponent(name)}/${element}`);
+    return response.ok ? await createImageBitmap(await response.blob()) : null;
+  } catch { return null; }
 }
 function renderSkins() {
-  skinList.replaceChildren(...skinNames.map((name) => {
-    const entry = element('li', 'skin');
-    const selected = skinSelect.value === name;
-    entry.dataset.selected = String(selected);
-    const swatch = element('span', `sw sw-${name === 'default' ? 'default' : swatchIndex(name)}`);
-    swatch.setAttribute('aria-hidden', 'true');
-    const label = element('b', 'skin-name', name === 'default' ? t('settings.skin.default') : name);
-    label.title = label.textContent;
-    entry.append(swatch, label);
-    if (selected) entry.append(element('span', 'okbadge', t('skins.inUse')));
-    else {
-      entry.append(button(t('skins.use'), 'btn small', () => {
-        skinSelect.value = name; optionsChanged(); renderSkins();
-        showSkin({ key: 'skins.selected', vars: { name: label.textContent } }, 'ok');
-      }));
-    }
-    return entry;
-  }));
+  const chosen = skinSelect.value;
+  skinsTitle.textContent = skinLabel(chosen);
+  const shown = [...skinList.querySelectorAll('canvas')].map((canvas) => canvas.dataset.name);
+  if (JSON.stringify(shown) !== JSON.stringify(skinNames)) {
+    skinList.replaceChildren(...skinNames.map((name) => {
+      const entry = element('li', '');
+      const choose = button('', '', () => { skinSelect.value = name; optionsChanged(); renderSkins(); });
+      const canvas = document.createElement('canvas');
+      canvas.dataset.name = name; canvas.setAttribute('aria-hidden', 'true');
+      choose.append(canvas, element('span', ''));
+      entry.append(choose);
+      skinSigns.observe(canvas);
+      return entry;
+    }));
+  }
+  for (const [index, name] of skinNames.entries()) {
+    const choose = skinList.children[index].firstChild;
+    choose.setAttribute('aria-pressed', String(name === chosen));
+    choose.lastChild.textContent = skinLabel(name);
+    choose.title = skinLabel(name);
+  }
 }
-function swatchIndex(name) {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
-  return hash % SKIN_SWATCHES;
+function skinLabel(name) {
+  return name === 'default' ? t('settings.skin.default') : name;
 }
 async function uploadSkin(file) {
   if (!file || skinBusy) return;
@@ -863,9 +1227,12 @@ async function uploadSkin(file) {
     const response = await api('/api/skins', { method: 'POST', body: form });
     const data = await readJson(response);
     if (!response.ok || typeof data?.name !== 'string') { showSkin(data?.error ?? { key: 'skins.failed' }, 'error'); return; }
+    // An upload may replace a skin of the same name.
+    skins.delete(data.name); skinList.replaceChildren();
     skinSelect.dataset.wanted = data.name;
     await loadSkins();
     showSkin({ key: 'skins.installed', vars: { name: data.name } }, 'ok');
+    skinList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   } catch {
     showSkin({ key: 'skins.failed' }, 'error');
   } finally { skinBusy = false; skinDrop.setAttribute('aria-busy', 'false'); }
@@ -898,45 +1265,39 @@ function encoderKind() {
 function renderHealth() {
   if (!health) return;
   const kind = encoderKind();
-  rendererLabel.textContent = kind === 'hardware' || kind === 'software'
-    ? t('renderer.chip', { kind: t(`renderer.kind.${kind}`), encoder: encoderLabel(health.encoder) })
-    : t('renderer.none');
-  let detail = kind === 'hardware' ? t('renderer.readyHardware') : t('renderer.readySoftware');
-  if (health.status === 'degraded' && typeof health.reason === 'string') detail = t(`reason.${health.reason}`, {}, health.reason);
-  rendererReason.textContent = detail;
-  rendererStatus.dataset.state = health.status === 'ok' && kind === 'hardware' ? 'ok' : 'warn';
-  rendererStatus.hidden = false;
+  const degraded = health.status === 'degraded';
+  const reason = degraded && typeof health.reason === 'string' ? t(`reason.${health.reason}`, {}, health.reason) : '';
+  const works = kind === 'hardware' || kind === 'software';
+  rendererLabel.textContent = works ? t('renderer.chip', { kind: t(`renderer.kind.${kind}`) }) : t('renderer.none');
+  rendererReason.textContent = reason || (kind === 'software' ? t('renderer.readySoftware') : '');
+  rendererStatus.dataset.state = degraded ? 'bad' : 'ok';
+  // Only a problem is worth a place next to the navigation.
+  rendererNotice.hidden = !degraded;
+  syncInsets();
+  rendererNotice.textContent = reason || t('diagnostics.renderer.degraded');
   const reporting = health.reportWebhook === true;
   diagSend.hidden = !reporting; diagAutoSend.hidden = !reporting; diagPrivacy.hidden = reporting;
-  renderFacts();
+  renderMachine();
 }
-function renderFacts() {
-  if (!health) return;
+function renderMachine() {
   const facts = [
-    [t('diagnostics.renderer.status'), health.status === 'ok' ? t('diagnostics.renderer.ok') : t('diagnostics.renderer.degraded')],
-    [t('diagnostics.renderer.encoder'), health.encoder === 'unknown' ? t('renderer.none') : `${encoderLabel(health.encoder)} (${health.encoder})`],
+    [t('diagnostics.renderer.encoder'), health.encoder === 'unknown' ? null : encoderLabel(health.encoder)],
     [t('diagnostics.renderer.display'), health.display ? t('diagnostics.renderer.available') : t('diagnostics.renderer.unavailable')],
-    [t('diagnostics.renderer.platform'), health.platform ?? ''],
+    [t('diagnostics.renderer.platform'), PLATFORMS[health.platform] ?? health.platform],
     [t('diagnostics.renderer.queue'), String(health.queue ?? 0)],
     [t('diagnostics.renderer.disk'), formatBytes(health.freeDiskBytes)],
-  ];
-  if (health.status === 'degraded' && health.reason) facts.push([t('diagnostics.renderer.reason'), t(`reason.${health.reason}`, {}, health.reason)]);
-  rendererFacts.replaceChildren(...facts.map(([label, value]) => {
-    const row = element('div', 'fact');
-    row.append(element('dt', '', label), element('dd', '', value));
-    return row;
-  }));
-  rendererFacts.dataset.state = health.status;
+  ].filter(([, value]) => value);
+  rendererFacts.replaceChildren(...factRows(facts));
 }
 function renderProbes() {
   const probes = Array.isArray(diagnosticsReport?.encoderProbes) && diagnosticsReport.encoderProbes.length
     ? diagnosticsReport.encoderProbes : diagnosticsReport?.preflight?.probes ?? [];
   probesEmpty.hidden = probes.length > 0;
   probeList.replaceChildren(...probes.filter((probe) => typeof probe?.encoder === 'string').map((probe) => {
-    const entry = element('li', probe.ok ? 'st ok' : 'st bad');
-    entry.title = encoderLabel(probe.encoder);
+    const entry = element('li', probe.ok ? 'ok' : 'bad');
+    entry.title = probe.encoder;
     entry.append(
-      element('span', 'st-name', probe.encoder),
+      element('span', '', encoderLabel(probe.encoder)),
       element('b', '', probe.ok ? t('diagnostics.renderer.probeOk') : t('diagnostics.renderer.probeFailed')),
     );
     return entry;
@@ -944,7 +1305,8 @@ function renderProbes() {
 }
 function formatBytes(bytes) {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return '';
-  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+  const size = bytes / 1024 ** 3;
+  return `${size.toFixed(size < 100 ? 1 : 0)} GiB`;
 }
 async function fetchDiagnostics() {
   if (diagnosticsBusy) return null;
@@ -1040,14 +1402,18 @@ async function loadUpdate() {
 }
 function renderUpdate() {
   const available = update?.available === true && typeof update.latest === 'string';
-  updateBanner.hidden = !available && !updateMessage;
-  if (updateBanner.hidden) return;
+  updateOpen.hidden = !available && !updateMessage;
+  syncInsets();
+  if (updateOpen.hidden) { showUpdate(false); return; }
+  updateOpen.textContent = available ? t('update.available', { version: update.latest }) : t('update.title');
   updateBanner.dataset.tone = updateMessage?.tone ?? 'info';
   updateBanner.setAttribute('aria-busy', String(updateBusy));
   updateTitle.textContent = available ? t('update.available', { version: update.latest }) : '';
   if (updateMessage?.problem) updateDetail.textContent = errorText(updateMessage.problem);
   else if (updateMessage) updateDetail.textContent = t(updateMessage.key, updateMessage.vars);
   else updateDetail.textContent = update.portable ? t('update.current', { current: update.current }) : t('update.gitHint');
+  // What happens to an update is said where it was started, or right away after the page came back.
+  if (updateMessage && updateMessage !== updateShown) { updateShown = updateMessage; showUpdate(true); }
   updateApply.hidden = !available || update.portable !== true;
   updateApply.setAttribute('aria-disabled', String(updateBusy));
   const notesUrl = typeof update?.notesUrl === 'string' && update.notesUrl.startsWith(ISSUE_URL_PREFIX) ? update.notesUrl : null;
@@ -1063,6 +1429,10 @@ function renderUpdate() {
       return item;
     }));
   }
+}
+function showUpdate(open) {
+  updateBanner.hidden = !open;
+  updateOpen.setAttribute('aria-expanded', String(open));
 }
 async function applyUpdate() {
   if (updateBusy || update?.available !== true) return;
@@ -1119,7 +1489,7 @@ async function setLanguage(language) {
   for (const button of languageButtons) button.setAttribute('aria-pressed', String(button.dataset.lang === loaded.language));
   applyTranslations();
   renderSwitchState(); renderPresets(); renderPresetStatus();
-  renderHealth(); renderJob(); renderHistory(); renderSkins(); renderSkinStatus();
+  renderHealth(); renderJob(); renderFilm(); renderHistory(); renderSkins(); renderSkinStatus();
   renderDiagnosticsStatus(); renderProbes(); renderUpdate(); renderPlugins();
   if (settingsSearch.value) filterSettings();
 }
@@ -1169,10 +1539,31 @@ function api(url, options = {}) {
   const headers = new Headers(options.headers);
   if (token.value) headers.set('Authorization', `Bearer ${token.value}`);
   return fetch(url, { ...options, headers }).then((response) => {
-    // The token field stays folded until the server asks for one.
-    if (response.status === 401) tokenField.open = true;
+    // The page asks for a token only when the server does.
+    if (response.status === 401) requireToken(); else if (tokenNeeded) acceptToken();
     return response;
   });
+}
+function requireToken() {
+  if (tokenNeeded) return;
+  tokenNeeded = true;
+  tokenError.hidden = !token.value;
+  renderBlocks(); renderScore(pictureOptions());
+}
+function useToken() {
+  storageSet(sessionStorage, TOKEN_STORAGE_KEY, token.value || null);
+  tokenNeeded = false; historyItems = null; historyMessage = null; pictureKey = null;
+  skins.clear(); skins.set('default', BUILT_IN_SKIN); pictures.clear();
+  renderBlocks();
+  loadSkins(); loadPlugins(); loadHistory(); loadUpdate();
+  if (jobId) startJobPolling();
+}
+function acceptToken() {
+  tokenNeeded = false; renderBlocks();
+}
+function isInside(box, { clientX, clientY }) {
+  const { left, right, top, bottom } = box.getBoundingClientRect();
+  return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
 }
 function isUnauthorized(response, data) {
   return response.status === 401 || data?.error?.code === 'UNAUTHORIZED';
@@ -1192,6 +1583,7 @@ function iconButton(icon, label, className, onClick) {
   node.setAttribute('aria-label', label); node.title = label;
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'icon');
   const use = document.createElementNS(SVG_NS, 'use');
   use.setAttribute('href', `#${icon}`);
   svg.append(use); node.append(svg);

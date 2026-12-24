@@ -22,6 +22,8 @@ const BLUR_MAX_PX = 40;
 const FOLLOW_MAX_LAG_MS = 8000;
 const FOLLOW_MAX_RATE = 2;
 const FULL_LINES = 1080;
+/** Smallest playfield, in screen pixels per osu! pixel: a very low window has no room left between the words. */
+const MIN_SCALE = 0.2;
 const STRIP_TAIL_MS = 1000;
 /** An empty playfield longer than this is a break. */
 const BREAK_MS = 900;
@@ -288,7 +290,7 @@ export class Stage {
     const { top, right, bottom, left } = this.insets;
     const radius = this.scene?.radius ?? 0;
     const [roomX, roomY] = [width - left - right, height - top - bottom];
-    const fit = Math.min(roomX / (PLAYFIELD_WIDTH + radius), roomY / PLAYFIELD_HEIGHT);
+    const fit = Math.max(MIN_SCALE, Math.min(roomX / (PLAYFIELD_WIDTH + radius), roomY / PLAYFIELD_HEIGHT));
     this.scale = fit * (this.options.playfieldScale ?? 100) / 100;
     this.originX = left + (roomX - PLAYFIELD_WIDTH * this.scale) / 2;
     this.originY = top + (roomY - PLAYFIELD_HEIGHT * this.scale) / 2;
