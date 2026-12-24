@@ -556,6 +556,8 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 - **對外開放前請先設定 `AUTH_TOKEN`**（`HOST=0.0.0.0`、port forwarding 或反向代理）。token 保護 `/api/*`；網頁上
   有欄位可以輸入。token 要經過不信任的網路時，請用 HTTPS（反向代理）。短時效、簽章過的 `previewUrl` 影片連結是
   唯一不需要 token 就能存取的 `/api` 路徑。
+- 拿到 token 的人都算受信任。歷史紀錄與次數限制依用戶端位址區分：反向代理在同一台機器上時，用的是代理寫進
+  `X-Forwarded-For` 的位址；經由另一台機器上的代理連進來的人，全部算成同一個用戶端。
 - 網頁帶有嚴格的 Content-Security-Policy：腳本、樣式與請求都只限同源，不允許行內腳本或樣式，也不能被嵌入其他網頁
   （`frame-ancestors 'none'`）。
 - 瀏覽器無法傳入任意的 danser 或 FFmpeg 參數或檔案路徑。渲染選項會經過白名單檢查，轉換成固定的 danser 參數與設定修改。

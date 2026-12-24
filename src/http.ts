@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -61,7 +62,8 @@ export interface HttpDependencies {
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024 });
+  // Only a reverse proxy on this machine may name the client (X-Forwarded-For).
+  const app = Fastify({ logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024, trustProxy: 'loopback' });
   await app.register(multipart, {
     limits: { fileSize: limits.maxOsrBytes, files: 1, fields: 1, fieldSize: 4096, parts: 2 },
     throwFileSizeLimit: true,
@@ -365,7 +367,7 @@ function routeId(request: FastifyRequest): string {
 }
 
 function clientKeyFor(request: FastifyRequest): string {
-  return request.ip ?? 'unknown';
+  return isIP(request.ip) ? request.ip : request.socket.remoteAddress ?? 'unknown';
 }
 
 /** Plugin options checked against the installed manifests; options of plugins not installed are dropped. */

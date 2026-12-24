@@ -643,6 +643,9 @@ Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` �
   protege `/api/*`; la página web tiene un campo para ingresarlo. Usa HTTPS (con un reverse proxy) si el token
   pasa por una red en la que no confías. Los enlaces `previewUrl` firmados y de corta duración son la única forma
   de acceder a una ruta `/api` sin el token.
+- Se confía en todos los que tienen el token. El historial y los límites van por dirección de cliente. Con un reverse
+  proxy en el mismo equipo, esa es la dirección que el proxy agrega a `X-Forwarded-For`; quienes entran por un
+  proxy en otro equipo cuentan como un solo cliente.
 - La página se sirve con una Content-Security-Policy estricta: scripts, estilos y peticiones solo del mismo origen,
   sin scripts ni estilos en línea, y no se puede incrustar en otras páginas (`frame-ancestors 'none'`).
 - El navegador no puede pasar argumentos arbitrarios a danser o FFmpeg ni rutas de archivos. Las opciones de

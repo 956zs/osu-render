@@ -167,6 +167,32 @@ test('DELETE /api/renders/:id/files frees a finished render of the same client',
   });
 });
 
+test('clients behind a proxy on the same machine have their own history', async () => {
+  await withServer(async (app, database, directory) => {
+    const mine = '77777777-7777-4777-8777-777777777777';
+    const local = '88888888-8888-4888-8888-888888888888';
+    await finishedRender(database, directory, mine, ME);
+    await finishedRender(database, directory, local, '127.0.0.1');
+    const history = async (remoteAddress: string, forwardedFor?: string): Promise<string[]> => {
+      const headers = { ...auth, ...(forwardedFor === undefined ? {} : { 'x-forwarded-for': forwardedFor }) };
+      const response = await app.inject({ method: 'GET', url: '/api/renders', headers, remoteAddress });
+      return (response.json().renders as Array<{ id: string }>).map((render) => render.id);
+    };
+    assert.deepEqual(await history('127.0.0.1', ME), [mine]);
+    assert.deepEqual(await history('::1', ME), [mine]);
+    assert.deepEqual(await history('127.0.0.1', OTHER), []);
+    assert.deepEqual(await history('127.0.0.1', `${ME}, ${OTHER}`), [], 'only the address the proxy added counts');
+    assert.deepEqual(await history('127.0.0.1'), [local]);
+    for (const noAddress of ['unknown', `${ME}:50123`, '']) assert.deepEqual(await history('127.0.0.1', noAddress), [local], noAddress);
+    assert.deepEqual(await history(OTHER, ME), [], 'the header of a direct client is ignored');
+    const stranger = await app.inject({
+      method: 'DELETE', url: `/api/renders/${mine}/files`, headers: { ...auth, 'x-forwarded-for': OTHER }, remoteAddress: '127.0.0.1',
+    });
+    assert.equal(stranger.statusCode, 404);
+    assert.ok(await exists(path.join(directory, `${mine}.mp4`)));
+  });
+});
+
 test('render JSON adds mapper, map length, expiry and video size', async () => {
   await withServer(async (app, database, directory) => {
     const id = '44444444-4444-4444-8444-444444444444';
