@@ -19,7 +19,9 @@ const SKIN_SCREEN_HEIGHT = 768;
 const DIGIT_SCALE = 0.8;
 const BLUR_MAX_PX = 40;
 // The picture never runs ahead of danser; when it falls this far behind, it cuts to where danser is.
-const FOLLOW_MAX_LAG_MS = 8000;
+const FOLLOW_MAX_LAG_MS = 9000;
+// A cut lands this far behind danser, so that the picture has something to play until the next progress report.
+const FOLLOW_CUT_BACK_MS = 3600;
 const FOLLOW_MAX_RATE = 2;
 const FULL_LINES = 1080;
 /** Smallest playfield, in screen pixels per osu! pixel: a very low window has no room left between the words. */
@@ -272,7 +274,8 @@ export class Stage {
       if (this.time > (this.latestEnds.at(-1) ?? 0) + STRIP_TAIL_MS) this.time = (this.scene.objects[0]?.t ?? 0) - this.scene.preempt;
     } else {
       const { at, until, rate } = this.mode;
-      if (at - this.time > FOLLOW_MAX_LAG_MS || this.time > until) this.time = Math.max(at, Math.min(this.time, until));
+      const cut = Math.max((this.scene.objects[0]?.t ?? at) - this.scene.preempt, at - FOLLOW_CUT_BACK_MS * this.scene.rate);
+      if (at - this.time > FOLLOW_MAX_LAG_MS * this.scene.rate || this.time > until) this.time = Math.min(at, cut);
       this.time = Math.min(until, this.time + passed * rate * this.scene.rate);
     }
     this.draw();
