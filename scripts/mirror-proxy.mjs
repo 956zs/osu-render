@@ -2,7 +2,7 @@
 // Tiny HTTPS CONNECT proxy for beatmap mirror downloads (osu-render MIRROR_PROXY).
 // It only tunnels to an allowlist of hosts on port 443 and should listen on a private address (e.g. a Tailscale IP).
 // Zero dependencies. Settings (environment):
-//   MIRROR_PROXY_LISTEN  host:port to listen on (required, e.g. 100.121.52.116:8319)
+//   MIRROR_PROXY_LISTEN  host:port to listen on (required, e.g. 100.64.0.1:8319)
 //   MIRROR_PROXY_ALLOW   comma-separated hostnames (default: the osu-render built-in mirrors)
 //   MIRROR_PROXY_MAX     max concurrent tunnels (default 16)
 //   MIRROR_PROXY_IDLE_MS idle timeout per tunnel in ms (default 120000)
