@@ -8,8 +8,8 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 (NVIDIA NVENC, AMD AMF or Intel Quick Sync) when it can and falls back to the CPU (x264) when it cannot.
 
 <p>
-  <img src="docs/screenshot-en.png" alt="osu-render web UI on desktop: the Render tab with the hit-circle drop zone, presets and quick settings, and the side rail" width="600">
-  <img src="docs/screenshot-mobile-es.png" alt="osu-render Render tab on a phone, in Spanish, with the update notice and the floating tab bar" width="190">
+  <img src="docs/screenshot-en.png" alt="osu-render web page on desktop: the map of the last render plays across the whole screen, with the render options below it" width="600">
+  <img src="docs/screenshot-mobile-es.png" alt="osu-render on a phone, in Spanish, while a replay is being rendered" width="190">
 </p>
 
 > **Windows and NVIDIA/AMD support is new and needs testers.** If you have one of those setups, the
@@ -45,17 +45,17 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 ## Features
 
 - Drag-and-drop web UI in English, 繁體中文 and Español with **Render**, **History**, **Skins** and **Diagnostics**
-  tabs in a dark theme built from osu! shapes: a hit-circle drop zone and an approach-ring progress meter (on
-  phones the tabs become a floating bottom bar).
-- Quick settings next to the drop zone, every other option in a searchable **All settings** panel, named
-  presets saved in your browser and **Reset to defaults**.
-- Step-by-step job view (uploaded → finding beatmap → downloading → queued → rendering → done) with an approach-ring percentage,
-  render speed, time left and map length, and an inline video preview when it finishes. A render in progress is picked up again
-  after a page reload.
+  pages. The map itself fills the screen: its background, its hit objects and the cursor of your replay, drawn with the
+  skin and the options you chose.
+- Skin, resolution, speed, intro and background dim on the first page and visible in the picture at once; every other
+  option in a searchable **All settings** panel, named presets saved in your browser and **Reset to defaults**.
+- While danser works, the page shows the part of the song it has reached, with every object of the map as a line at the
+  bottom, the percentage and the time left. When it is done the video plays in the same place and that line becomes its
+  seek bar. A render in progress is picked up again after a page reload.
 - Upload only the replay. The beatmap is found by its checksum through the osu! API, downloaded from
   configurable mirrors (with fallback) and checked against the replay's MD5 before rendering.
 - 360p, 480p, 720p or 1080p at 60 FPS, H.264 video with AAC audio.
-- Speed profiles (**Speed**, **Balanced**, **Quality**) that trade render time for image quality.
+- Speed profiles (**Fastest**, **Balanced**, **Best picture**) that trade render time for image quality.
 - Per-render visual options: skip intro, volumes, background dim/blur/parallax, bloom, playfield scale,
   cursor size/trail/effects, skin or beatmap colours, HUD elements and hit object details.
 - Custom skins: upload an `.osk` on the **Skins** tab (or drop it into `data/skins`) and pick it per render.
@@ -103,7 +103,7 @@ need to install Node.js, Git or danser. Windows 10 or 11, 64-bit.
 4. **Double-click `start.bat`.** On the first run it asks for the client ID and the client secret (typing is hidden;
    paste it and press Enter) and saves them to `.env` in the same folder. The secret stays on your PC; do not share it.
 5. **Your browser opens <http://127.0.0.1:3030/>** as soon as the service is ready. Drop a `.osr` replay on the page.
-   The chip at the top right shows which encoder is in use (for example *GPU · NVIDIA NVENC*).
+   The **Diagnostics** page shows which encoder is in use (for example *NVIDIA NVENC*).
 
 **Keep the console window open.** It is the service: closing it stops the service and any render in progress.
 Run `start.bat` again to start it next time (the setup questions are only asked once).
@@ -150,21 +150,21 @@ lists them.
 
 ## Speed profiles
 
-**Quick settings** has a **Speed profile** switch. It sets the encoder preset and quality level for the
+The first page has a **Speed** choice. It sets the encoder preset and quality level for the
 encoder the render uses; the default is **Balanced**.
 
 | Profile | NVIDIA NVENC | AMD AMF | Intel Quick Sync | x264 (CPU) |
 | --- | --- | --- | --- | --- |
-| **Speed** | `p1`, CQ 24 | `speed`, QP 22 | `veryfast`, ICQ 23 | `veryfast`, CRF 20 |
+| **Fastest** | `p1`, CQ 24 | `speed`, QP 22 | `veryfast`, ICQ 23 | `veryfast`, CRF 20 |
 | **Balanced** | `p4`, CQ 22 | `balanced`, QP 20 | `faster`, ICQ 20 | `faster`, CRF 18 |
-| **Quality** | `p7`, CQ 20 | `quality`, QP 18 | `slow`, ICQ 15 | `medium`, CRF 16 |
+| **Best picture** | `p7`, CQ 20 | `quality`, QP 18 | `slow`, ICQ 15 | `medium`, CRF 16 |
 
 HEVC encoders use the same presets with the quality number 2 higher. A lower number means a sharper image and
-a bigger file. **Speed** also turns **bloom** off for that render, whatever the **Bloom** switch under **All
-settings** says (the switch is greyed out while **Speed** is selected).
+a bigger file. **Fastest** also turns **bloom** off for that render, whatever the **Bloom** switch under **All
+settings** says (the switch is greyed out while **Fastest** is selected).
 
-Measured on an Intel Iris Xe laptop (Quick Sync) with a 3:20 map at 1080p: **Speed** 50 s (4.2x real time,
-296 MB), **Balanced** 61 s (3.4x, 391 MB), **Quality** 73 s (2.9x, 711 MB).
+Measured on an Intel Iris Xe laptop (Quick Sync) with a 3:20 map at 1080p: **Fastest** 50 s (4.2x real time,
+296 MB), **Balanced** 61 s (3.4x, 391 MB), **Best picture** 73 s (2.9x, 711 MB).
 
 The tables live in `config/defaults.json` under `speedProfiles` (preset and quality per profile and encoder
 family, the HEVC offset and the profiles that turn bloom off) and can be changed in `config/local.json`. The
@@ -173,9 +173,10 @@ render option is `speedProfile` (`fast`, `balanced` or `quality`); any other val
 
 ## Custom skins
 
-Open the **Skins** tab and drop an `.osk` file on it (or click to choose one). The skin is installed on the
-server and selected for your next render; it stays in the list for later renders. **Use for next render** picks
-an installed skin, and the **Skin** list in **Quick settings** on the **Render** tab does the same. Turn on
+Drop an `.osk` file anywhere on the page, or open **Skins** and choose one with **Upload .osk**. The skin is installed on
+the server and selected for your next render; it stays in the list for later renders. **Skins** shows the hit circle of
+every installed skin; choosing one plays your last map with it and uses it for the next render. The **Skin** list on the
+first page does the same. Turn on
 **Use the skin's cursor** (under **All settings**) to draw the skin's cursor instead of danser's. Uploading a skin with the same name
 replaces the old one.
 
@@ -186,9 +187,9 @@ skin. Limits (200 MiB per `.osk`, size once unpacked, file count) are in `config
 
 ## Render history and retention
 
-The **History** tab lists your recent renders on this server (newest first, up to 20): beatmap, player, mods,
-resolution, encoder, how long the render took and when its files will be deleted. Finished videos have
-**Preview** (plays the video on the page) and **Download** buttons. **Delete files** removes the video, replay and log right away; the entry stays in the list
+The **History** page lists your recent renders on this server (newest first, up to 20), each with the background and the
+objects of its map. Choose a title for the difficulty, resolution, encoder, how long the render took and when its files
+will be deleted. Finished videos have **Play** and **Download** buttons. **Delete files** removes the video, replay and log right away; the entry stays in the list
 marked as deleted. The list only shows renders uploaded from your own address (on the portable zip that is just
 your PC) and refreshes while a render is running.
 
@@ -361,7 +362,7 @@ task that runs **at log on, only when the user is logged on**, see [Windows from
 
 **Which GPU is used?**
 For video encoding, the first encoder that passes the startup self-test, in the order NVIDIA → AMD → Intel on
-Windows (NVIDIA → Intel → AMD on Linux), else the CPU. The chip at the top right of the page shows the result,
+Windows (NVIDIA → Intel → AMD on Linux), else the CPU. The **Diagnostics** page shows the result,
 and `RENDER_ENCODER` forces a specific one, see [How encoder selection works](#how-encoder-selection-works).
 danser's OpenGL drawing is chosen by Windows/the driver and can be a different GPU on laptops, see
 [Troubleshooting](#troubleshooting) (dual-GPU laptops and `danser.log`).
@@ -369,7 +370,7 @@ danser's OpenGL drawing is chosen by Windows/the driver and can be a different G
 **Can friends on my LAN use it?**
 Yes. In `.env` set `HOST=0.0.0.0` and a long random `AUTH_TOKEN`, then restart. Allow Node.js through the
 Windows Firewall on **private** networks when Windows asks (or add an inbound rule for TCP port 3030). Friends
-open `http://<your-PC's-LAN-IP>:3030/` and enter the token under **Service token** at the bottom of **Quick settings** (it opens by itself when the server asks for a token). Renders run one at a
+open `http://<your-PC's-LAN-IP>:3030/` and enter the token when the page asks for it (**Diagnostics** can change it later). Renders run one at a
 time and each client can have at most 3 unfinished jobs. Do not expose it to the internet without HTTPS, see
 [Security notes](#security-notes).
 
@@ -556,7 +557,7 @@ Tunables that are not secrets live in [`config/defaults.json`](config/defaults.j
 per platform, self-test size and timeout, diagnostics sizes, the issue link, and the report webhook's
 timeout, 429 retry cap, spacing between messages and log tail sizes (`reportWebhook`), and the update checks
 (`update`: on/off, GitHub repository, check interval, download size limits and allowed download hosts), how
-long signed video preview links stay valid (`preview.ttlSeconds`, default 3600), the
+long signed video preview links stay valid (`preview.ttlSeconds`, default 3600), size limits of what the page draws from (`scene`), the
 [speed profiles](#speed-profiles) (`speedProfiles`) and the stall watchdog (`render.stallTimeoutMs`, default
 120000: a render whose danser prints nothing for that long is stopped with `RENDER_STALLED`). To change them, create
 `config/local.json` with only the keys you want to override; it is merged over the defaults and ignored by
@@ -593,10 +594,14 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `GET /api/renders/:id` | Job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
 | `GET /api/renders/:id/video` | The finished MP4, named `Artist - Title [Version].mp4`. Supports HTTP `Range`. Also accepts the signed `previewUrl` (`?exp=<unix seconds>&sig=<hex>`) instead of the Bearer header, so a `<video>` element can play it. Signed links expire after `preview.ttlSeconds` (default 1 hour) and stop working when the service restarts (the key is random per process); an invalid or expired link returns `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancel a job. |
-| `GET /api/renders?limit=N` | Your recent renders (same client address only, default 20, max 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
+| `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
+| `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Your recent renders (same client address only, default 20, max 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
 | `DELETE /api/renders/:id/files` | Deletes the video, replay and log of your own finished render now; the history entry stays. Error `RENDER_ACTIVE` (409) while it is still running. A deleted video returns `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Installed skins: `{ "skins": [{ "name" }] }`, built-in `default` first. |
-| `POST /api/skins` | Multipart upload: `skin` (an `.osk`). Installs it and returns `{ "name" }`, or error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
+| `GET /api/skins/:name` | What an installed skin looks like: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`; `elements` maps each picture the skin brings to its density (1, or 2 for `@2x`). |
+| `GET /api/skins/:name/:element` | One of those pictures, for example `hitcircle`. |
+| `POST /api/skins` | `POST /api/skins` | Multipart upload: `skin` (an `.osk`). Installs it and returns `{ "name" }`, or error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/update` | Update status: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, plus `error` when the last GitHub check failed. `notes` is up to 12 plain-text lines from the New, Fixes and Speed sections of the latest release notes. GitHub is asked at most every `update.checkIntervalMs`. |
 | `POST /api/update/apply` | Portable zip started by `start.bat` only: downloads, verifies and stages the newest release, answers `{ "applying": true, "version" }`, then restarts through `start.bat` to install it. Errors: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, a render is unfinished or an update is running), `UPDATE_FAILED` (502, nothing was changed). |
 | `GET /api/diagnostics` | Diagnostics report (same JSON as `npm run doctor`). |
@@ -633,7 +638,7 @@ per render, 5 uploads per minute and 3 unfinished jobs per client.
 
 ## Troubleshooting
 
-**`/health` is degraded.** The `reason` field (also shown in the status chip on the page) says why:
+**`/health` is degraded.** The `reason` field (also shown at the top of the page) says why:
 
 | Reason | Meaning / what to do |
 | --- | --- |
@@ -732,4 +737,6 @@ banner shows under *What's new*. To preview the notes: `node scripts/release-cha
 - Rendering by [danser-go](https://github.com/Wieku/danser-go) by Wieku (GPL-3.0). Not part of this repository;
   the Windows portable zip bundles an unmodified copy.
 - The portable zip also bundles [Node.js](https://nodejs.org/). See `THIRD_PARTY_NOTICES.txt` in the zip.
+- The page uses [Mona Sans](https://github.com/github/mona-sans) by GitHub (SIL Open Font License, see
+  `public/mona-sans-OFL.txt`).
 - osu! is a trademark of ppy Pty Ltd. This project is not affiliated with or endorsed by ppy.

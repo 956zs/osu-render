@@ -8,8 +8,8 @@
 不能用時改用 CPU（x264）。
 
 <p>
-  <img src="docs/screenshot-en.png" alt="osu-render 桌面版網頁介面：「渲染」分頁的 hit circle 拖放區、預設組合、快速設定與側邊欄" width="600">
-  <img src="docs/screenshot-mobile-es.png" alt="osu-render 手機上的「渲染」分頁（西班牙文），含更新通知與浮動分頁列" width="190">
+  <img src="docs/screenshot-en.png" alt="osu-render 桌面版網頁：上一次渲染的圖譜在整個畫面上播放，下方是渲染選項" width="600">
+  <img src="docs/screenshot-mobile-es.png" alt="手機上的 osu-render（西班牙文），正在渲染一個 replay" width="190">
 </p>
 
 > **Windows 與 NVIDIA/AMD 支援是新功能，需要測試者。** 如果你有這類環境，最簡單的試用方式是
@@ -44,15 +44,15 @@
 ## 功能
 
 - 拖放式網頁介面，支援 English、繁體中文、Español，分成「**渲染**」、「**歷史紀錄**」、「**Skin**」、「**診斷**」四個分頁，
-  深色主題取材自 osu! 的元素：拖放區是一顆 hit circle，進度是 approach circle（手機上分頁變成浮在下方的分頁列）。
-- 拖放區旁就是「**快速設定**」，其他選項都在可搜尋的「**所有設定**」面板；可以把設定存成具名的預設組合（存在瀏覽器裡），
-  也能「**還原預設值**」。
-- 逐步顯示任務進度（已上傳 → 尋找圖譜 → 下載 → 排隊 → 渲染 → 完成），以 approach circle 顯示百分比，並附渲染速度、剩餘時間與圖譜長度，完成後可直接在網頁上
-  預覽影片。重新整理網頁後會接續顯示進行中的渲染。
+  整個畫面就是那張圖譜：背景、物件和你 replay 的游標，用你選的 Skin 與選項畫出來。
+- Skin、解析度、速度、跳過前奏與背景暗度就在第一頁，改了馬上看得到；其他選項都在可搜尋的「**所有設定**」面板。
+  可以把設定存成具名的預設組合（存在瀏覽器裡），也能「**還原預設值**」。
+- danser 渲染時，網頁會顯示它畫到歌曲的哪裡：圖譜的所有物件在底部排成一條線，旁邊是百分比與剩餘時間。完成後影片
+  在同一個位置播放，那條線就是時間軸。重新整理網頁後會接續顯示進行中的渲染。
 - 只需上傳 replay。服務會用 checksum 透過 osu! API 找圖譜，從可設定的 mirror 下載（失敗會換下一個），
   渲染前再比對 replay 的 MD5。
 - 360p、480p、720p 或 1080p、60 FPS，H.264 影像搭配 AAC 音訊。
-- 速度設定（**速度**、**平衡**、**畫質**），在渲染時間與畫質之間取捨。
+- 速度設定（**最快**、**平衡**、**畫質最好**），在渲染時間與畫質之間取捨。
 - 每個任務可單獨調整畫面：跳過前奏、音量、背景暗度／模糊／視差、Bloom、遊戲區縮放、游標大小／軌跡／特效、
   Skin 或圖譜配色、HUD 元件與 hit object 細節。
 - 自訂皮膚：在「**Skin**」分頁上傳 `.osk`（或直接放進 `data/skins`），每次渲染都能選擇。
@@ -98,7 +98,7 @@ danser。適用 Windows 10 / 11 64 位元。
    並存到同一個資料夾的 `.env`。
    secret 只留在你的電腦上，不要分享給別人。
 5. **服務準備好後，瀏覽器會自動開啟 <http://127.0.0.1:3030/>**，把 `.osr` replay 拖進頁面即可。
-   右上角的標籤會顯示目前使用的編碼器（例如 *GPU · NVIDIA NVENC*）。
+   「**診斷**」頁會顯示目前使用的編碼器（例如 *NVIDIA NVENC*）。
 
 **請保持主控台視窗開著。** 那個視窗就是服務本身：關掉它會停止服務以及正在進行的渲染。下次再執行 `start.bat`
 即可啟動（設定問題只會問一次）。
@@ -140,19 +140,19 @@ danser。適用 Windows 10 / 11 64 位元。
 
 ## 速度設定
 
-「**快速設定**」裡有「**速度設定**」切換，會依這次渲染使用的編碼器設定 preset 與品質數值，預設為「**平衡**」。
+第一頁有「**速度**」可以選，會依這次渲染使用的編碼器設定 preset 與品質數值，預設為「**平衡**」。
 
 | 設定 | NVIDIA NVENC | AMD AMF | Intel Quick Sync | x264（CPU） |
 | --- | --- | --- | --- | --- |
-| **速度** | `p1`、CQ 24 | `speed`、QP 22 | `veryfast`、ICQ 23 | `veryfast`、CRF 20 |
+| **最快** | `p1`、CQ 24 | `speed`、QP 22 | `veryfast`、ICQ 23 | `veryfast`、CRF 20 |
 | **平衡** | `p4`、CQ 22 | `balanced`、QP 20 | `faster`、ICQ 20 | `faster`、CRF 18 |
-| **畫質** | `p7`、CQ 20 | `quality`、QP 18 | `slow`、ICQ 15 | `medium`、CRF 16 |
+| **畫質最好** | `p7`、CQ 20 | `quality`、QP 18 | `slow`、ICQ 15 | `medium`、CRF 16 |
 
-HEVC 編碼器使用相同的 preset，品質數值加 2。數值越低畫面越清晰、檔案越大。「**速度**」還會關閉這次渲染的
-**Bloom**，不管「**全部設定**」裡的 **Bloom** 開關怎麼設（選「**速度**」時該開關會變灰）。
+HEVC 編碼器使用相同的 preset，品質數值加 2。數值越低畫面越清晰、檔案越大。「**最快**」還會關閉這次渲染的
+**Bloom**，不管「**所有設定**」裡的 **Bloom** 開關怎麼設（選「**最快**」時該開關會變灰）。
 
-在 Intel Iris Xe 筆電（Quick Sync）以 1080p 渲染一張 3:20 的圖譜實測：「**速度**」50 秒（實際時間的 4.2 倍速、296 MB）、
-「**平衡**」61 秒（3.4 倍、391 MB）、「**畫質**」73 秒（2.9 倍、711 MB）。
+在 Intel Iris Xe 筆電（Quick Sync）以 1080p 渲染一張 3:20 的圖譜實測：「**最快**」50 秒（實際時間的 4.2 倍速、296 MB）、
+「**平衡**」61 秒（3.4 倍、391 MB）、「**畫質最好**」73 秒（2.9 倍、711 MB）。
 
 這些表格放在 `config/defaults.json` 的 `speedProfiles`（各編碼器家族每個設定的 preset 與品質、HEVC 加值、會關閉
 Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱是 `speedProfile`（`fast`、`balanced` 或 `quality`），
@@ -160,8 +160,9 @@ Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱�
 
 ## 自訂皮膚
 
-打開「**Skin**」分頁，把 `.osk` 檔拖進去（或點擊選擇檔案）。皮膚會安裝到伺服器上，並用於下一次渲染；之後也會留在清單中。
-按「**用於下一次渲染**」可以選用已安裝的皮膚，「**渲染**」分頁「**快速設定**」裡的 **皮膚** 清單也一樣。在「**所有設定**」
+把 `.osk` 檔拖到網頁的任何地方，或打開「**Skin**」用「**上傳 .osk**」選檔。皮膚會安裝到伺服器上，並用於下一次渲染；
+之後也會留在清單中。「**Skin**」頁會畫出每個已安裝皮膚的 hit circle，選一個就會用它播放你上一張圖譜，下一次渲染也用它。
+第一頁的 **Skin** 清單也一樣。在「**所有設定**」
 開啟 **使用皮膚的游標** 會改用皮膚自己的游標，而不是 danser 的。上傳同名皮膚會
 取代舊的。
 
@@ -172,8 +173,8 @@ Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱�
 
 ## 渲染歷史與保存期限
 
-「**歷史紀錄**」分頁會列出你最近在這台伺服器上的渲染（最新的在前，最多 20 筆）：圖譜、玩家、mod、解析度、編碼器、
-渲染花了多久，以及檔案什麼時候會被刪除。完成的影片有「**預覽**」（直接在網頁上播放）與「**下載**」按鈕。**刪除檔案** 會立刻刪除影片、replay 與日誌，
+「**歷史紀錄**」會列出你最近在這台伺服器上的渲染（最新的在前，最多 20 筆），每一筆都有圖譜的背景與物件。點標題可以看
+難度、解析度、編碼器、渲染花了多久，以及檔案什麼時候會被刪除。完成的影片有「**播放**」與「**下載**」按鈕。**刪除檔案** 會立刻刪除影片、replay 與日誌，
 紀錄本身會留在清單上並標示為已刪除。清單只會顯示從你自己的位址上傳的渲染（可攜版就是你這台電腦），有渲染進行時會
 自動重新整理。
 
@@ -317,14 +318,14 @@ doctor 會對**所有**支援的編碼器做自我測試，而不只是第一個
 
 **會用哪張 GPU？**
 影片編碼使用第一個通過啟動自我測試的編碼器，Windows 上的順序是 NVIDIA → AMD → Intel（Linux 是 NVIDIA → Intel →
-AMD），都不行就用 CPU。頁面右上角的標籤會顯示結果，也可以用 `RENDER_ENCODER` 強制指定，見
+AMD），都不行就用 CPU。「**診斷**」頁會顯示結果，也可以用 `RENDER_ENCODER` 強制指定，見
 [編碼器如何選擇](#編碼器如何選擇)。danser 的 OpenGL 繪圖由 Windows／驅動決定，在筆電上可能是另一張 GPU，見
 [疑難排解](#疑難排解)（雙顯示卡筆電與 `danser.log`）。
 
 **區網裡的朋友可以用嗎？**
 可以。在 `.env` 設定 `HOST=0.0.0.0` 與一組夠長的隨機 `AUTH_TOKEN`，然後重新啟動。Windows 防火牆詢問時，允許
 Node.js 在**私人**網路通訊（或新增 TCP 3030 連接埠的輸入規則）。朋友開啟 `http://<你電腦的區網 IP>:3030/`，
-展開「**快速設定**」底部的「**服務 Token**」輸入 token（伺服器要求 token 時會自動展開）。渲染一次只跑一個，每個用戶端最多 3 個未完成的任務。沒有 HTTPS 的話不要
+在網頁要求時輸入 token（之後可以在「**診斷**」更換）。渲染一次只跑一個，每個用戶端最多 3 個未完成的任務。沒有 HTTPS 的話不要
 直接開放到網際網路，見[安全性說明](#安全性說明)。
 
 ## 從原始碼安裝
@@ -498,7 +499,7 @@ journalctl --user -u osu-render.service -f
 印出 `No beatmap specified, closing...` 後結束。
 
 不屬於機密的可調參數放在 [`config/defaults.json`](config/defaults.json)：各平台的編碼器自動順序、自我測試的尺寸與
-逾時、診斷報告大小、issue 連結，回報 webhook 的逾時、429 重試上限、訊息間隔與日誌結尾大小（`reportWebhook`），以及更新檢查（`update`：開關、GitHub repo、檢查間隔、下載大小上限與允許的下載主機），影片預覽簽章連結的有效時間（`preview.ttlSeconds`，預設 3600 秒）、[速度設定](#速度設定)（`speedProfiles`），以及卡住偵測（`render.stallTimeoutMs`，預設 120000：danser 這麼久完全沒有輸出時，渲染會以 `RENDER_STALLED` 中止）。要修改時，建立只含要覆寫鍵值的 `config/local.json`；它會合併到預設值之上，且被 git
+逾時、診斷報告大小、issue 連結，回報 webhook 的逾時、429 重試上限、訊息間隔與日誌結尾大小（`reportWebhook`），以及更新檢查（`update`：開關、GitHub repo、檢查間隔、下載大小上限與允許的下載主機），影片預覽簽章連結的有效時間（`preview.ttlSeconds`，預設 3600 秒）、網頁作圖資料的大小上限（`scene`）、[速度設定](#速度設定)（`speedProfiles`），以及卡住偵測（`render.stallTimeoutMs`，預設 120000：danser 這麼久完全沒有輸出時，渲染會以 `RENDER_STALLED` 中止）。要修改時，建立只含要覆寫鍵值的 `config/local.json`；它會合併到預設值之上，且被 git
 忽略。範例：
 
 ```json
@@ -530,10 +531,14 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `GET /api/renders/:id` | 任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
 | `GET /api/renders/:id/video` | 完成的 MP4，檔名為 `Artist - Title [Version].mp4`，支援 HTTP `Range`。也接受簽章過的 `previewUrl`（`?exp=<unix 秒數>&sig=<hex>`）取代 Bearer header，讓 `<video>` 元素可以播放。簽章連結在 `preview.ttlSeconds`（預設 1 小時）後失效，服務重新啟動後也會失效（金鑰每次啟動隨機產生）；無效或過期的連結回傳 `UNAUTHORIZED`（403）。 |
 | `DELETE /api/renders/:id` | 取消任務。 |
-| `GET /api/renders?limit=N` | 你最近的渲染（只限同一個用戶端位址，預設 20、最多 100）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`。 |
+| `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
+| `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |
+| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | 你最近的渲染（只限同一個用戶端位址，預設 20、最多 100）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`。 |
 | `DELETE /api/renders/:id/files` | 立刻刪除你自己已結束渲染的影片、replay 與日誌，歷史紀錄會保留。還在執行時回傳錯誤 `RENDER_ACTIVE`（409）。已刪除的影片回傳 `RENDER_EXPIRED`（410）。 |
 | `GET /api/skins` | 已安裝的皮膚：`{ "skins": [{ "name" }] }`，內建的 `default` 排第一。 |
-| `POST /api/skins` | multipart 上傳：`skin`（`.osk` 檔）。安裝後回傳 `{ "name" }`，或錯誤 `SKIN_INVALID`（422）／`SKIN_TOO_LARGE`（413）。 |
+| `GET /api/skins/:name` | 已安裝皮膚的樣子：`{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`；`elements` 列出皮膚自帶的圖片與密度（1，`@2x` 為 2）。 |
+| `GET /api/skins/:name/:element` | 其中一張圖片，例如 `hitcircle`。 |
+| `POST /api/skins` | `POST /api/skins` | multipart 上傳：`skin`（`.osk` 檔）。安裝後回傳 `{ "name" }`，或錯誤 `SKIN_INVALID`（422）／`SKIN_TOO_LARGE`（413）。 |
 | `GET /api/diagnostics` | 診斷報告（與 `npm run doctor` 相同的 JSON）。 |
 | `GET /api/update` | 更新狀態：`{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`，上次查詢 GitHub 失敗時另有 `error`。`notes` 是最新 release notes 中 New、Fixes、Speed 段落的純文字項目（最多 12 條）。最多每 `update.checkIntervalMs` 查詢 GitHub 一次。 |
 | `POST /api/update/apply` | 僅限用 `start.bat` 啟動的可攜版 zip：下載、驗證並準備最新版本，回傳 `{ "applying": true, "version" }`，然後透過 `start.bat` 重新啟動來安裝。錯誤：`UPDATE_NOT_PORTABLE`（409）、`UPDATE_BUSY`（409，有未完成的算圖或正在更新）、`UPDATE_FAILED`（502，沒有改動任何檔案）。 |
@@ -566,7 +571,7 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 
 ## 疑難排解
 
-**`/health` 顯示 degraded。** 看 `reason` 欄位（頁面上的狀態標籤也會顯示）：
+**`/health` 顯示 degraded。** 看 `reason` 欄位（網頁上方也會顯示）：
 
 | reason | 意義／處理方式 |
 | --- | --- |
@@ -656,4 +661,5 @@ Release notes 由 commit 訊息自動產生，所以 **請使用 conventional co
 - 渲染使用 Wieku 的 [danser-go](https://github.com/Wieku/danser-go)（GPL-3.0）。它不在本儲存庫中；Windows 可攜版
   zip 附帶一份未經修改的副本。
 - 可攜版 zip 也附帶 [Node.js](https://nodejs.org/)。詳見 zip 內的 `THIRD_PARTY_NOTICES.txt`。
+- 網頁字體是 GitHub 的 [Mona Sans](https://github.com/github/mona-sans)（SIL Open Font License，見 `public/mona-sans-OFL.txt`）。
 - osu! 是 ppy Pty Ltd 的商標。本專案與 ppy 無關，也未獲其背書。

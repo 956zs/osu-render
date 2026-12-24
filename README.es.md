@@ -9,8 +9,8 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 (x264) cuando no.
 
 <p>
-  <img src="docs/screenshot-en.png" alt="Interfaz web de osu-render en escritorio: la pestaña Renderizar con el hit circle para soltar el replay, los preajustes, los ajustes rápidos y el menú lateral" width="600">
-  <img src="docs/screenshot-mobile-es.png" alt="Pestaña Renderizar de osu-render en un celular, en español, con el aviso de actualización y la barra de pestañas flotante" width="190">
+  <img src="docs/screenshot-en.png" alt="Página de osu-render en escritorio: el mapa del último render se reproduce en toda la pantalla, con las opciones de render debajo" width="600">
+  <img src="docs/screenshot-mobile-es.png" alt="osu-render en un celular, en español, mientras se renderiza un replay" width="190">
 </p>
 
 > **El soporte para Windows y NVIDIA/AMD es nuevo y necesita testers.** Si tienes uno de esos equipos, la forma
@@ -46,17 +46,18 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 ## Funciones
 
 - Interfaz web con arrastrar y soltar, en English, 繁體中文 y Español, con las pestañas **Renderizar**, **Historial**,
-  **Skins** y **Diagnóstico** y un tema oscuro hecho con formas de osu!: la zona para soltar es un hit circle y el progreso es un approach
-  circle (en el celular, las pestañas van en una barra flotante abajo).
-- **Ajustes rápidos** junto a la zona para soltar el replay, el resto de opciones en el panel **Todos los ajustes** con
-  buscador, preajustes con nombre guardados en el navegador y **Restablecer**.
-- Vista paso a paso del trabajo (subido → buscando el mapa → descargando → en cola → renderizando → listo) con
-  porcentaje en un approach circle, velocidad de render, tiempo restante y duración del mapa, y vista previa del video en la página al terminar. Si recargas
-  la página, el render en curso se sigue mostrando.
+  **Skins** y **Diagnóstico**. El propio mapa llena la pantalla: su fondo, sus objetos y el cursor de tu replay, dibujados
+  con el skin y las opciones que elegiste.
+- Skin, resolución, velocidad, intro y oscuridad del fondo en la primera página, y se ven al momento en la imagen; el resto
+  de opciones en el panel **Todos los ajustes** con buscador, preajustes con nombre guardados en el navegador y
+  **Restablecer**.
+- Mientras danser trabaja, la página muestra la parte de la canción a la que ha llegado, con todos los objetos del mapa en
+  una línea abajo, el porcentaje y el tiempo restante. Al terminar, el video se reproduce en el mismo lugar y esa línea es
+  su barra de tiempo. Si recargas la página, el render en curso se sigue mostrando.
 - Solo subes el replay. El mapa se busca por su checksum con la API de osu!, se descarga de mirrors
   configurables (si uno falla se prueba el siguiente) y se verifica contra el MD5 del replay antes de renderizar.
 - 360p, 480p, 720p o 1080p a 60 FPS, video H.264 con audio AAC.
-- Perfiles de velocidad (**Rápido**, **Equilibrado**, **Calidad**) que cambian tiempo de render por calidad de imagen.
+- Perfiles de velocidad (**Máxima**, **Equilibrada**, **Mejor imagen**) que cambian tiempo de render por calidad de imagen.
 - Opciones visuales por render: saltar la intro, volúmenes, atenuación/desenfoque/paralaje del fondo, bloom,
   escala del área de juego, tamaño/estela/efectos del cursor, colores de la skin o del mapa, elementos del HUD y
   detalles de los objetos.
@@ -107,7 +108,7 @@ Node.js, Git ni danser. Windows 10 u 11 de 64 bits.
 4. **Haz doble clic en `start.bat`.** La primera vez pide el client ID y el client secret (al escribir el secret no se ve
    nada; pégalo y presiona Enter) y los guarda en `.env`, en la misma carpeta. El secret se queda en tu PC; no lo compartas.
 5. **Tu navegador abre <http://127.0.0.1:3030/>** en cuanto el servicio está listo. Arrastra un replay `.osr` a la página.
-   La etiqueta arriba a la derecha muestra qué codificador se está usando (por ejemplo *GPU · NVIDIA NVENC*).
+   La página **Diagnóstico** muestra qué codificador se está usando (por ejemplo *NVIDIA NVENC*).
 
 **Deja abierta la ventana de consola.** Esa ventana es el servicio: si la cierras, se detienen el servicio y
 cualquier render en curso. La próxima vez vuelve a ejecutar `start.bat` (las preguntas iniciales solo se hacen una
@@ -157,22 +158,22 @@ del zip, los enumera.
 
 ## Perfiles de velocidad
 
-**Ajustes rápidos** tiene un selector **Perfil de velocidad**. Fija el preset y el nivel de calidad del
-codificador que usa el render; por defecto es **Equilibrado**.
+La primera página tiene la opción **Velocidad**. Fija el preset y el nivel de calidad del
+codificador que usa el render; por defecto es **Equilibrada**.
 
 | Perfil | NVIDIA NVENC | AMD AMF | Intel Quick Sync | x264 (CPU) |
 | --- | --- | --- | --- | --- |
-| **Rápido** | `p1`, CQ 24 | `speed`, QP 22 | `veryfast`, ICQ 23 | `veryfast`, CRF 20 |
-| **Equilibrado** | `p4`, CQ 22 | `balanced`, QP 20 | `faster`, ICQ 20 | `faster`, CRF 18 |
-| **Calidad** | `p7`, CQ 20 | `quality`, QP 18 | `slow`, ICQ 15 | `medium`, CRF 16 |
+| **Máxima** | `p1`, CQ 24 | `speed`, QP 22 | `veryfast`, ICQ 23 | `veryfast`, CRF 20 |
+| **Equilibrada** | `p4`, CQ 22 | `balanced`, QP 20 | `faster`, ICQ 20 | `faster`, CRF 18 |
+| **Mejor imagen** | `p7`, CQ 20 | `quality`, QP 18 | `slow`, ICQ 15 | `medium`, CRF 16 |
 
 Los codificadores HEVC usan los mismos presets con el número de calidad 2 más alto. Un número más bajo da una
-imagen más nítida y un archivo más grande. **Rápido** además desactiva el **bloom** en ese render, diga lo que
-diga el interruptor **Bloom** de **Todos los ajustes** (el interruptor se ve gris mientras **Rápido** está
-elegido).
+imagen más nítida y un archivo más grande. **Máxima** además desactiva el **bloom** en ese render, diga lo que
+diga el interruptor **Bloom** de **Todos los ajustes** (el interruptor se ve gris mientras **Máxima** está
+elegida).
 
-Medido en un portátil con Intel Iris Xe (Quick Sync) con un mapa de 3:20 a 1080p: **Rápido** 50 s (4,2x tiempo
-real, 296 MB), **Equilibrado** 61 s (3,4x, 391 MB), **Calidad** 73 s (2,9x, 711 MB).
+Medido en un portátil con Intel Iris Xe (Quick Sync) con un mapa de 3:20 a 1080p: **Máxima** 50 s (4,2x tiempo
+real, 296 MB), **Equilibrada** 61 s (3,4x, 391 MB), **Mejor imagen** 73 s (2,9x, 711 MB).
 
 Las tablas están en `config/defaults.json`, en `speedProfiles` (preset y calidad por perfil y familia de
 codificador, el ajuste para HEVC y los perfiles que desactivan el bloom), y se pueden cambiar en
@@ -181,9 +182,10 @@ se rechaza con `INVALID_OPTIONS`.
 
 ## Skins personalizados
 
-Abre la pestaña **Skins** y suelta un archivo `.osk` (o haz clic para elegirlo). El skin se instala en el
-servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Usar en el próximo
-render** elige un skin instalado, igual que la lista **Skin** de **Ajustes rápidos** en la pestaña **Renderizar**.
+Suelta un archivo `.osk` en cualquier parte de la página, o abre **Skins** y elígelo con **Subir .osk**. El skin se instala
+en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra el hit circle
+de cada skin instalado; al elegir uno, tu último mapa se reproduce con él y se usa en el próximo render. La lista **Skin** de
+la primera página hace lo mismo.
 Activa **Usar el cursor del skin** (en **Todos los ajustes**) para usar el cursor del skin en lugar del de danser. Si subes un skin con el mismo nombre, reemplaza al anterior.
 
 También puedes agregar skins a mano: copia la carpeta del skin (la que tiene `skin.ini`) o un archivo `.osk` a
@@ -194,9 +196,9 @@ archivos) están en `config/defaults.json`, en la sección `skins`.
 
 ## Historial de renders y tiempo de conservación
 
-La pestaña **Historial** muestra tus renders recientes en este servidor (los más nuevos primero, hasta 20): mapa,
-jugador, mods, resolución, codificador, cuánto tardó el render y cuándo se borrarán sus archivos. Los videos
-terminados tienen los botones **Vista previa** (reproduce el video en la página) y **Descargar**. **Borrar archivos** elimina en ese momento el video, el replay y el log;
+**Historial** muestra tus renders recientes en este servidor (los más nuevos primero, hasta 20), cada uno con el fondo y los
+objetos de su mapa. Elige un título para ver la dificultad, la resolución, el codificador, cuánto tardó el render y cuándo se
+borrarán sus archivos. Los videos terminados tienen los botones **Reproducir** y **Descargar**. **Borrar archivos** elimina en ese momento el video, el replay y el log;
 la entrada queda en la lista marcada como borrada. La lista solo muestra los renders subidos desde tu propia
 dirección (con el zip portable, eso es solo tu PC) y se actualiza mientras hay un render en curso.
 
@@ -378,7 +380,7 @@ del Programador de tareas que se ejecute **al iniciar sesión y solo cuando el u
 
 **¿Qué GPU se usa?**
 Para codificar el video, el primer codificador que pasa la prueba de arranque, en el orden NVIDIA → AMD → Intel en
-Windows (NVIDIA → Intel → AMD en Linux); si ninguno sirve, la CPU. La etiqueta arriba a la derecha de la página
+Windows (NVIDIA → Intel → AMD en Linux); si ninguno sirve, la CPU. La página **Diagnóstico**
 muestra el resultado, y `RENDER_ENCODER` fuerza uno concreto, ver
 [Cómo se elige el codificador](#cómo-se-elige-el-codificador). El dibujo con OpenGL de danser lo decide
 Windows/el driver y en laptops puede ser otra GPU, ver [Solución de problemas](#solución-de-problemas) (laptops con
@@ -387,8 +389,8 @@ dos GPUs y `danser.log`).
 **¿Pueden usarlo mis amigos en mi red local?**
 Sí. En `.env` define `HOST=0.0.0.0` y un `AUTH_TOKEN` largo y aleatorio, y reinicia. Cuando Windows pregunte,
 permite que Node.js use redes **privadas** en el Firewall (o agrega una regla de entrada para el puerto TCP 3030).
-Tus amigos abren `http://<IP-de-tu-PC-en-la-red-local>:3030/` y escriben el token en el campo **Token del
-servicio** (abajo en **Ajustes rápidos**; se despliega solo cuando el servidor pide un token). Los renders van de uno en uno y cada cliente puede tener como máximo 3 trabajos sin terminar. No lo
+Tus amigos abren `http://<IP-de-tu-PC-en-la-red-local>:3030/` y escriben el token cuando la página lo pide
+(después se cambia en **Diagnóstico**). Los renders van de uno en uno y cada cliente puede tener como máximo 3 trabajos sin terminar. No lo
 expongas a internet sin HTTPS, ver [Notas de seguridad](#notas-de-seguridad).
 
 ## Instalar desde el código fuente
@@ -580,7 +582,7 @@ diagnóstico, el enlace para issues, y del webhook de reportes el tiempo límite
 separación entre mensajes y el tamaño del final del log (`reportWebhook`), y la búsqueda de actualizaciones
 (`update`: activarla o no, repositorio de GitHub, intervalo, límites de tamaño de descarga y hosts de descarga
 permitidos), cuánto duran los enlaces firmados de vista previa del video (`preview.ttlSeconds`, 3600 por
-defecto), los [perfiles de velocidad](#perfiles-de-velocidad) (`speedProfiles`) y el vigilante de bloqueos
+defecto), los límites de tamaño de lo que dibuja la página (`scene`), los [perfiles de velocidad](#perfiles-de-velocidad) (`speedProfiles`) y el vigilante de bloqueos
 (`render.stallTimeoutMs`, 120000 por defecto: si danser no imprime nada durante ese tiempo, el render se detiene
 con `RENDER_STALLED`). Para cambiarlos, crea `config/local.json` solo con las claves que quieras
 sobrescribir; se combina sobre los valores por defecto y git lo ignora. Ejemplo:
@@ -616,10 +618,14 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | `GET /api/renders/:id` | Estado del trabajo, progreso, posición en la cola, mapa (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), formato de salida, `startedAt`, `renderMs` y error. Durante el render, `speed` (un número como `1.42`) y `eta` (texto tal como lo imprime danser); al terminar, `avgSpeed` (velocidad media del render, por ejemplo `1.82`) y `previewUrl` (un enlace firmado al video, ver abajo). |
 | `GET /api/renders/:id/video` | El MP4 terminado, con el nombre `Artist - Title [Version].mp4`. Soporta HTTP `Range`. También acepta el `previewUrl` firmado (`?exp=<segundos unix>&sig=<hex>`) en lugar del header Bearer, para que un elemento `<video>` pueda reproducirlo. Los enlaces firmados caducan tras `preview.ttlSeconds` (1 hora por defecto) y dejan de funcionar cuando el servicio se reinicia (la clave es aleatoria en cada arranque); un enlace inválido o caducado devuelve `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancela un trabajo. |
-| `GET /api/renders?limit=N` | Tus renders recientes (solo de la misma dirección de cliente, 20 por defecto, máximo 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
+| `GET /api/renders/:id/scene` | Los datos con los que la página dibuja un render: objetos, colores de combo y si hay fondo, `play` (puntuación, precisión, combo máximo y cursor del replay, o `null` si el replay ya no está) y `timeline` (dónde empieza el video en la canción). Error `SCENE_UNAVAILABLE` (404) si el servidor ya no tiene el mapa. |
+| `GET /api/renders/:id/background` | La imagen de fondo de ese mapa, o `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Tus renders recientes (solo de la misma dirección de cliente, 20 por defecto, máximo 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
 | `DELETE /api/renders/:id/files` | Borra ya el video, el replay y el log de tu propio render terminado; la entrada del historial se queda. Error `RENDER_ACTIVE` (409) si todavía está en curso. Un video borrado devuelve `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Skins instalados: `{ "skins": [{ "name" }] }`, con el `default` integrado primero. |
-| `POST /api/skins` | Subida multipart: `skin` (un `.osk`). Lo instala y devuelve `{ "name" }`, o el error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
+| `GET /api/skins/:name` | Cómo se ve un skin instalado: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`; `elements` da cada imagen que trae el skin y su densidad (1, o 2 para `@2x`). |
+| `GET /api/skins/:name/:element` | Una de esas imágenes, por ejemplo `hitcircle`. |
+| `POST /api/skins` | `POST /api/skins` | Subida multipart: `skin` (un `.osk`). Lo instala y devuelve `{ "name" }`, o el error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/diagnostics` | Reporte de diagnóstico (el mismo JSON que `npm run doctor`). |
 | `GET /api/update` | Estado de actualización: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, más `error` si falló la última consulta a GitHub. `notes` son hasta 12 líneas de texto de las secciones New, Fixes y Speed de las notas de la última release. Consulta GitHub como mucho cada `update.checkIntervalMs`. |
 | `POST /api/update/apply` | Solo el zip portable iniciado con `start.bat`: descarga, verifica y prepara la versión más nueva, responde `{ "applying": true, "version" }` y luego reinicia con `start.bat` para instalarla. Errores: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, hay un render sin terminar o ya se está actualizando), `UPDATE_FAILED` (502, no se cambió nada). |
@@ -658,7 +664,7 @@ Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` �
 
 ## Solución de problemas
 
-**`/health` aparece como degraded.** El campo `reason` (que también se muestra en la etiqueta de estado de la
+**`/health` aparece como degraded.** El campo `reason` (que también se muestra arriba en la
 página) indica por qué:
 
 | Motivo | Significado / qué hacer |
@@ -761,4 +767,6 @@ actualización de la app muestra en *Novedades*. Para ver las notas antes: `node
 - El renderizado lo hace [danser-go](https://github.com/Wieku/danser-go), de Wieku (GPL-3.0). No forma parte de
   este repositorio; el zip portable para Windows incluye una copia sin modificar.
 - El zip portable también incluye [Node.js](https://nodejs.org/). Ver `THIRD_PARTY_NOTICES.txt` dentro del zip.
+- La página usa [Mona Sans](https://github.com/github/mona-sans) de GitHub (SIL Open Font License, ver
+  `public/mona-sans-OFL.txt`).
 - osu! es una marca comercial de ppy Pty Ltd. Este proyecto no está afiliado ni respaldado por ppy.
