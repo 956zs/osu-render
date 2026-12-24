@@ -78,8 +78,7 @@ h2 { font-size: var(--size-text); font-weight: 600; line-height: 1.4; }
 
 /* buttons: one white one per view */
 .primary, .glass { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 8px 26px; border-radius: 24px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer; }
-/* Only on the way in: a button that changes its rank must not fade through its own text colour. */
-:is(.primary, .glass):hover { transition: background-color .16s var(--ease); }
+/* No fade here: a button that changes from white to dark would pass through its own text colour. */
 .primary { background: var(--color-ink); color: var(--color-on-white); }
 .glass { padding: 8px 22px; background: var(--color-glass); box-shadow: inset 0 0 0 1px var(--color-edge); }
 .glass:hover { background: var(--color-glass-hover); }

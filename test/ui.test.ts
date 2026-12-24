@@ -231,6 +231,14 @@ test('motion respects prefers-reduced-motion and focus stays visible', async () 
   assert.doesNotMatch(css, /:focus-visible \{ outline: none/);
 });
 
+test('a button that changes from white to dark never fades through its own text colour', async () => {
+  const { css } = await page();
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{[^{}]*\}/g) ?? [];
+  const buttons = rules.filter((rule) => /\.(?:primary|glass)\b/.test(rule));
+  assert.ok(buttons.length > 0);
+  for (const rule of buttons) assert.doesNotMatch(rule, /transition|animation/);
+});
+
 test('theme values live in :root custom properties', async () => {
   const { css } = await page();
   const root = /^:root \{[\s\S]*?\n\}/m.exec(css);
