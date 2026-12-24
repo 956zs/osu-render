@@ -21,6 +21,9 @@ import type { Updater } from './updater.js';
 import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
+import { readRenderBackground, readRenderScene, type SceneSources } from './render-scene.js';
+import { readImage, type ImageFile } from './image-file.js';
+import { readSkinPreview, skinElementFile } from './skin-preview.js';
 import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename, skinTooLarge, skinUploadPath, syncSkins } from './skins.js';
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
 import { PLUGIN_API_VERSION } from './plugins/manifest.js';
@@ -36,6 +39,10 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/scene.js': ['scene.js', 'text/javascript; charset=utf-8'],
+  '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
+  '/mona-sans.woff2': ['mona-sans.woff2', 'font/woff2'],
 });
 const SIGNED_VIDEO_PATH = /^\/api\/renders\/[a-f0-9-]{36}\/video\?/i;
 
@@ -58,6 +65,8 @@ export interface HttpDependencies {
   previewSigner?: PreviewSigner;
   /** Installed plugins: GET /api/plugins and per-job plugin options. */
   plugins?: Pick<PluginHost, 'list' | 'refresh' | 'normalize'>;
+  /** Where the maps on disk are, for GET /api/renders/:id/scene and /background. Without it both answer 404. */
+  scene?: SceneSources;
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
@@ -139,6 +148,9 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/skins', async (_request, reply) => reply.header('Cache-Control', 'no-store')
     .send({ skins: (await syncSkins(skinsDirOf(dependencies), appConfig.skins)).map((name) => ({ name })) }));
   app.post('/api/skins', async (request) => uploadSkin(request, dependencies));
+  app.get('/api/skins/:name', async (request, reply) => reply.header('Cache-Control', 'no-store')
+    .send(await readSkinPreview(await skinDirectory(request, dependencies))));
+  app.get('/api/skins/:name/:element', async (request, reply) => sendImage(reply, await skinPicture(request, dependencies), 'no-cache'));
   if (updater) {
     app.get('/api/update', async (_request, reply) => reply.header('Cache-Control', 'no-store').send(await updater.checkLatest()));
     // The restart runs from onResponse so the browser gets the answer before the server goes away.
@@ -149,6 +161,10 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
     .send(await listHistory(request, deps)));
   app.get('/api/renders/:id', async (request, reply) => getRender(request, reply, deps));
   app.get('/api/renders/:id/video', async (request, reply) => getVideo(request, reply, deps));
+  app.get('/api/renders/:id/scene', async (request, reply) => reply.header('Cache-Control', 'no-store')
+    .send(await readRenderScene(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene)));
+  app.get('/api/renders/:id/background', async (request, reply) => sendImage(reply,
+    await readRenderBackground(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene), 'private, max-age=86400'));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
   return app;
@@ -220,6 +236,38 @@ async function uploadSkin(request: FastifyRequest, dependencies: HttpDependencie
   }
 }
 
+/** Folder of the installed skin in the URL. "default" is danser's own and has no folder. */
+async function skinDirectory(request: FastifyRequest, dependencies: HttpDependencies): Promise<string> {
+  const { name } = request.params as { name?: string };
+  const skinsDir = skinsDirOf(dependencies);
+  if (!name || name === DEFAULT_SKIN || !(await listSkins(skinsDir, appConfig.skins.maxNameLength)).includes(name)) {
+    throw new AppError('NOT_FOUND', 'The skin is not installed on this server.', 404);
+  }
+  return path.join(skinsDir, name);
+}
+
+async function skinPicture(request: FastifyRequest, dependencies: HttpDependencies): Promise<ImageFile> {
+  const directory = await skinDirectory(request, dependencies);
+  const file = await skinElementFile(directory, (request.params as { element?: string }).element ?? '');
+  const image = file ? await readImage(file, appConfig.scene.maxImageBytes) : null;
+  if (!image) throw new AppError('NOT_FOUND', 'The skin has no such picture.', 404);
+  return image;
+}
+
+/** Pictures come out of downloaded archives: fixed type, never sniffed, never run as a page. */
+function sendImage(reply: FastifyReply, image: ImageFile, cacheControl: string): FastifyReply {
+  return reply.type(image.type).header('Cache-Control', cacheControl).header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "default-src 'none'; sandbox").send(image.body);
+}
+
+function renderOf(request: FastifyRequest, dependencies: HttpDependencies): RenderRow {
+  return requireRender(dependencies.database.getRender(routeId(request)));
+}
+
+function sceneSources(dependencies: HttpDependencies): SceneSources {
+  return dependencies.scene ?? { findBeatmapFile: async () => null };
+}
+
 function skinsDirOf(dependencies: HttpDependencies): string {
   return dependencies.skinsDir ?? settings.danserSkinsDir;
 }
@@ -283,6 +331,7 @@ async function listHistory(request: FastifyRequest, dependencies: SignedDependen
   return {
     renders: await Promise.all(dependencies.database.rendersForClient(clientKeyFor(request), limit).map(async (row) => ({
       ...serializeHistory(row),
+      queuePosition: dependencies.database.queuePosition(row.id),
       previewUrl: videoAvailable(row) ? dependencies.previewSigner.url(row.id) : null,
       videoBytes: videoAvailable(row) ? await videoBytes(row) : null,
     }))),

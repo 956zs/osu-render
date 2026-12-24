@@ -1,0 +1,77 @@
+/** The map, the replay and the background picture behind one render, for the page to draw while danser works. */
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { backgroundName, parseBeatmapScene, type BeatmapScene } from './beatmap-scene.js';
+import { danserLeadIn, danserTimeline, parseOsuTiming, type Timeline } from './danser-timeline.js';
+import { AppError } from './errors.js';
+import { findInside, readImage, type ImageFile } from './image-file.js';
+import { parseRenderOptions } from './render-options.js';
+import { parseReplayPlay, type ReplayPlay } from './replay.js';
+import type { RenderRow } from './types.js';
+
+export interface SceneSources {
+  /** The .osu file of a beatmap checksum, null when it is not on disk (not downloaded yet, or evicted). */
+  findBeatmapFile(checksum: string): Promise<string | null>;
+  /** danser settings renders use (LeadInHold, SeizureWarning). */
+  danserSettingsPath?: string;
+}
+
+export interface SceneLimits {
+  readonly maxOsuBytes: number;
+  readonly maxObjects: number;
+  readonly maxReplayInputBytes: number;
+  readonly maxImageBytes: number;
+}
+
+export interface RenderScene extends BeatmapScene {
+  mods: string;
+  /** Song time of each moment of the video. */
+  timeline: Timeline | null;
+  background: boolean;
+  /** Null once the replay file is gone (cancelled, failed or expired render). */
+  play: ReplayPlay | null;
+}
+
+type SceneRow = Pick<RenderRow, 'beatmap_checksum' | 'mods' | 'options_json' | 'replay_path'>;
+
+export async function readRenderScene(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<RenderScene> {
+  const { file, text } = await readMap(row, sources, limits);
+  const mods = row.mods ?? '';
+  return {
+    ...parseBeatmapScene(text, mods, limits.maxObjects), mods,
+    timeline: await readTimeline(text, row, sources.danserSettingsPath),
+    background: await findBackground(file, text) !== null,
+    play: await readFile(row.replay_path).then((data) => parseReplayPlay(data, limits.maxReplayInputBytes)).catch(() => null),
+  };
+}
+
+export async function readRenderBackground(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<ImageFile> {
+  const { file, text } = await readMap(row, sources, limits);
+  const picture = await findBackground(file, text);
+  const image = picture ? await readImage(picture, limits.maxImageBytes) : null;
+  if (!image) throw new AppError('SCENE_UNAVAILABLE', 'This beatmap has no background picture.', 404);
+  return image;
+}
+
+async function readMap(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<{ file: string; text: string }> {
+  const file = row.beatmap_checksum ? await sources.findBeatmapFile(row.beatmap_checksum).catch(() => null) : null;
+  if (!file || (await stat(file)).size > limits.maxOsuBytes) {
+    throw new AppError('SCENE_UNAVAILABLE', 'The beatmap of this render is not on the server.', 404);
+  }
+  return { file, text: await readFile(file, 'utf8') };
+}
+
+async function findBackground(osuFile: string, text: string): Promise<string | null> {
+  const name = backgroundName(text);
+  return name ? findInside(path.dirname(osuFile), name) : null;
+}
+
+async function readTimeline(text: string, row: SceneRow, settingsPath: string | undefined): Promise<Timeline | null> {
+  try {
+    const settings: unknown = settingsPath ? JSON.parse(await readFile(settingsPath, 'utf8')) : {};
+    return danserTimeline({
+      timing: parseOsuTiming(text), mods: row.mods ?? '',
+      quickstart: parseRenderOptions(row.options_json).skipIntro, ...danserLeadIn(settings),
+    });
+  } catch { return null; }
+}

@@ -62,11 +62,12 @@ const resolver = new BeatmapResolver(paths, database, osuApi, mirrors, {
 process.on('unhandledRejection', (reason) => {
   log('error', 'unhandled_rejection', { component: 'server', error: redactText(String(reason instanceof Error ? reason.stack ?? reason.message : reason)) });
 });
+const findBeatmapFile = async (checksum: string): Promise<string | null> => {
+  const cached = database.findBeatmap(checksum);
+  return cached ? findMatchingOsu(cached.map_path, checksum).catch(() => null) : null;
+};
 const plugins = new PluginHost(await loadPlugins(settings.pluginsDir), {
-  findBeatmapFile: async (checksum) => {
-    const cached = database.findBeatmap(checksum);
-    return cached ? findMatchingOsu(cached.map_path, checksum).catch(() => null) : null;
-  },
+  findBeatmapFile,
   danserSettingsPath: paths.danserSettings, tempDir: paths.temp, logsDir: paths.logs,
 });
 await plugins.refresh(true);
@@ -112,7 +113,8 @@ const updater = new Updater({
     void shutdown('update', UPDATE_EXIT_CODE);
   },
 });
-const app = await createHttpServer({ database, queue, storage, preflight, preflightState, paths, reporter, updater, localSongs, plugins });
+const app = await createHttpServer({ database, queue, storage, preflight, preflightState, paths, reporter, updater, localSongs, plugins,
+  scene: { findBeatmapFile, danserSettingsPath: paths.danserSettings } });
 const cleanupTimer = startCleanupScheduler(database, paths, async () => {
   await storage.cleanupTemp();
   await storage.evictBeatmaps();

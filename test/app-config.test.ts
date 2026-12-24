@@ -59,6 +59,8 @@ test('invalid values name the offending key', async () => {
     [{ reportWebhook: { timeoutMs: 0 } }, /reportWebhook\.timeoutMs must be an integer >= 1/],
     [{ reportWebhook: { autoLogTailBytes: { failed: -1 } } }, /reportWebhook\.autoLogTailBytes\.failed must be an integer >= 0/],
     [{ reportWebhook: { url: 'https://discord.com/api/webhooks/1/a' } }, /reportWebhook\.url is not a known setting/],
+    [{ scene: { maxObjects: 0 } }, /scene\.maxObjects must be an integer >= 1/],
+    [{ scene: { maxPixels: 1 } }, /scene\.maxPixels is not a known setting/],
     [{ extra: true }, /extra is not a known setting/],
   ];
   for (const [local, pattern] of cases) {

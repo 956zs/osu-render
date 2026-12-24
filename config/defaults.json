@@ -85,6 +85,7 @@
     "downloadTimeoutMs": 300000
   },
   "preview": { "ttlSeconds": 3600 },
+  "scene": { "maxOsuBytes": 16777216, "maxObjects": 20000, "maxReplayInputBytes": 33554432, "maxImageBytes": 33554432 },
   "plugins": { "stageTimeoutMs": 1800000, "availableTimeoutMs": 10000, "availabilityTtlMs": 60000 },
   "i18n": { "languages": ["en", "zh-TW", "es"], "fallback": "en" }
 }

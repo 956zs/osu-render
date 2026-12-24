@@ -147,7 +147,8 @@ test('send to developer surfaces REPORT_SEND_FAILED without internals', async ()
 
 test('page assets come from an allowlist with a strict content security policy', async () => {
   await withServer(async (app) => {
-    for (const [url, type] of [['/', /^text\/html/], ['/app.css', /^text\/css/], ['/app.js', /^text\/javascript/]] as const) {
+    for (const [url, type] of [['/', /^text\/html/], ['/app.css', /^text\/css/], ['/app.js', /^text\/javascript/], ['/scene.js', /^text\/javascript/],
+      ['/icon.svg', /^image\/svg\+xml$/], ['/apple-touch-icon.png', /^image\/png$/], ['/mona-sans.woff2', /^font\/woff2$/]] as const) {
       const response = await app.inject({ method: 'GET', url });
       assert.equal(response.statusCode, 200, url);
       assert.match(String(response.headers['content-type']), type, url);

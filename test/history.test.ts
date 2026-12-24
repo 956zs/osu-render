@@ -140,6 +140,21 @@ test('GET /api/renders returns the requesting client history', async () => {
   });
 });
 
+test('history says where a waiting render stands in the queue', async () => {
+  await withServer(async (app, database, directory) => {
+    const [other, mine] = ['55555555-5555-4555-8555-555555555555', '66666666-6666-4666-8666-666666666666'];
+    for (const [id, clientKey] of [[other, OTHER], [mine, ME]] as const) {
+      database.createRender({ id, replayPath: '/q.osr', clientKey, encoder: 'libx264' });
+      database.setStatus(id, 'queued');
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    await finishedRender(database, directory, '77777777-7777-4777-8777-777777777777', ME);
+    const { renders } = (await app.inject({ method: 'GET', url: '/api/renders', headers: auth, remoteAddress: ME })).json();
+    const places = Object.fromEntries(renders.map((render: { id: string; queuePosition: number | null }) => [render.id, render.queuePosition]));
+    assert.deepEqual(places, { [mine]: 2, '77777777-7777-4777-8777-777777777777': null });
+  });
+});
+
 test('DELETE /api/renders/:id/files frees a finished render of the same client', async () => {
   await withServer(async (app, database, directory) => {
     const id = '44444444-4444-4444-8444-444444444444';

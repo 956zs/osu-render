@@ -54,6 +54,8 @@ export interface AppConfig {
   /** Attempts per mirror on connection errors, the pause between them, the TCP+TLS connect limit and one download's limit. */
   mirrors: { fallback: readonly string[]; attempts: number; connectTimeoutMs: number; retryDelayMs: number; downloadTimeoutMs: number };
   preview: { ttlSeconds: number };
+  /** Limits of what the page draws from: .osu file, objects of one map, unpacked replay input, background and skin pictures. */
+  scene: { maxOsuBytes: number; maxObjects: number; maxReplayInputBytes: number; maxImageBytes: number };
   /** Plugins: time limits of a video stage and of an available() check, and how long availability is cached. */
   plugins: { stageTimeoutMs: number; availableTimeoutMs: number; availabilityTtlMs: number };
   i18n: { languages: readonly string[]; fallback: string };
@@ -83,7 +85,7 @@ export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CO
 }
 
 export function validateAppConfig(value: unknown): AppConfig {
-  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'history', 'localSongs', 'mirrors', 'preview', 'plugins', 'i18n']);
+  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'plugins', 'i18n']);
   const encoders = object(root.encoders, 'encoders', ['autoOrder', 'selfTest']);
   const autoOrder = object(encoders.autoOrder, 'encoders.autoOrder');
   if (!('default' in autoOrder)) throw configError('encoders.autoOrder.default', 'is required');
@@ -105,6 +107,7 @@ export function validateAppConfig(value: unknown): AppConfig {
   const localSongs = object(root.localSongs, 'localSongs', ['autoDetect', 'maxFiles', 'progressEvery']);
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
   const preview = object(root.preview, 'preview', ['ttlSeconds']);
+  const scene = object(root.scene, 'scene', ['maxOsuBytes', 'maxObjects', 'maxReplayInputBytes', 'maxImageBytes']);
   const plugins = object(root.plugins, 'plugins', ['stageTimeoutMs', 'availableTimeoutMs', 'availabilityTtlMs']);
   const i18n = object(root.i18n, 'i18n', ['languages', 'fallback']);
   const languages = stringArray(i18n.languages, 'i18n.languages', /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
@@ -187,6 +190,12 @@ export function validateAppConfig(value: unknown): AppConfig {
       downloadTimeoutMs: integer(mirrors.downloadTimeoutMs, 'mirrors.downloadTimeoutMs', 10_000),
     },
     preview: { ttlSeconds: integer(preview.ttlSeconds, 'preview.ttlSeconds', 60) },
+    scene: {
+      maxOsuBytes: integer(scene.maxOsuBytes, 'scene.maxOsuBytes', 1),
+      maxObjects: integer(scene.maxObjects, 'scene.maxObjects', 1),
+      maxReplayInputBytes: integer(scene.maxReplayInputBytes, 'scene.maxReplayInputBytes', 1),
+      maxImageBytes: integer(scene.maxImageBytes, 'scene.maxImageBytes', 1),
+    },
     plugins: {
       stageTimeoutMs: integer(plugins.stageTimeoutMs, 'plugins.stageTimeoutMs', 1000),
       availableTimeoutMs: integer(plugins.availableTimeoutMs, 'plugins.availableTimeoutMs', 100),
