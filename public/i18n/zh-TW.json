@@ -152,6 +152,7 @@
     "RENDERER_UNAVAILABLE": "伺服器的渲染器尚未就緒，請稍後再試或查看診斷報告。",
     "STORAGE_LOW": "伺服器磁碟空間不足，請稍後再試。",
     "UNAUTHORIZED": "Service token 未填寫或不正確。",
+    "FORBIDDEN": "伺服器只接受從自己的頁面送出的操作。請直接用伺服器的位址開啟頁面，或設定 AUTH_TOKEN。",
     "INVALID_OPTIONS": "部分畫面設定無效，請重新整理頁面後再試。",
     "BEATMAP_NOT_FOUND": "找不到這個 replay 對應的圖譜。",
     "BEATMAP_DOWNLOAD_FAILED": "圖譜下載失敗，請稍後再試。",

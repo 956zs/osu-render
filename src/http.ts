@@ -22,6 +22,7 @@ import type { Updater } from './updater.js';
 import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
+import { isOwnRequest } from './request-guard.js';
 import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename, skinTooLarge, skinUploadPath, syncSkins } from './skins.js';
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
 import { PLUGIN_API_VERSION } from './plugins/manifest.js';
@@ -94,6 +95,10 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
     return diagnosticsCache.report;
   };
   app.addHook('onRequest', async (request) => {
+    // With a token the browser has nothing to send on its own, so only open servers need this.
+    if (!settings.authToken && request.method !== 'GET' && request.method !== 'HEAD' && !isOwnRequest(request.headers)) {
+      throw new AppError('FORBIDDEN', 'The server only accepts this from its own page. Open the page at the server address, or set AUTH_TOKEN.', 403);
+    }
     // Goes by the matched route, not the raw address. A signed video URL replaces the Bearer header; getVideo checks the signature.
     if (request.routeOptions.url?.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
   });

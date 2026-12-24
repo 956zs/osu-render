@@ -152,6 +152,7 @@
     "RENDERER_UNAVAILABLE": "The renderer isn't ready on the server. Try again later or check the diagnostics report.",
     "STORAGE_LOW": "The server is low on disk space. Try again later.",
     "UNAUTHORIZED": "The service token is missing or invalid.",
+    "FORBIDDEN": "The server only accepts this from its own page. Open the page at the server's address, or set AUTH_TOKEN.",
     "INVALID_OPTIONS": "Some render settings were rejected. Reload the page and try again.",
     "BEATMAP_NOT_FOUND": "Couldn't find the beatmap for this replay.",
     "BEATMAP_DOWNLOAD_FAILED": "Couldn't download the beatmap. Try again later.",

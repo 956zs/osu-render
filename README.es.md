@@ -638,7 +638,8 @@ Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` �
 
 ## Notas de seguridad
 
-- Por defecto el servicio escucha en `127.0.0.1`, así que solo tu propio equipo puede conectarse.
+- Por defecto el servicio escucha en `127.0.0.1`, así que solo los programas de tu propio equipo pueden conectarse. Sin
+  token, solo acepta subidas, borrados y otras acciones desde su propia página y desde programas, no desde otros sitios web.
 - **Define `AUTH_TOKEN` antes de exponerlo** (`HOST=0.0.0.0`, reenvío de puertos o un reverse proxy). El token
   protege `/api/*`; la página web tiene un campo para ingresarlo. Usa HTTPS (con un reverse proxy) si el token
   pasa por una red en la que no confías. Los enlaces `previewUrl` firmados y de corta duración son la única forma

@@ -152,6 +152,7 @@
     "RENDERER_UNAVAILABLE": "El renderizador no está listo en el servidor. Inténtalo más tarde o revisa el reporte de diagnóstico.",
     "STORAGE_LOW": "El servidor tiene poco espacio en disco. Inténtalo más tarde.",
     "UNAUTHORIZED": "Falta el token del servicio o no es válido.",
+    "FORBIDDEN": "El servidor solo acepta esto desde su propia página. Abre la página en la dirección del servidor o define AUTH_TOKEN.",
     "INVALID_OPTIONS": "Se rechazaron algunos ajustes de render. Recarga la página e inténtalo de nuevo.",
     "BEATMAP_NOT_FOUND": "No se encontró el mapa de este replay.",
     "BEATMAP_DOWNLOAD_FAILED": "No se pudo descargar el mapa. Inténtalo más tarde.",
