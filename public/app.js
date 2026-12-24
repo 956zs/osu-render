@@ -49,6 +49,7 @@ const LOW_LEFT_SHARE = 0.46;
 const PANEL_BESIDE_PICTURE = window.matchMedia('(min-width: 1180px)');
 // Room the words need around the playfield, in pixels.
 const INSETS = { render: { top: 96, bottom: 236 }, skins: { top: 96, bottom: 330 }, phone: { top: 110, bottom: 340 }, low: { top: 16, bottom: 150 } };
+const WORDS_CLEAR = 28;
 
 const languageButtons = [...document.querySelectorAll('#language [data-lang]')];
 const LANGUAGES = languageButtons.map((button) => button.dataset.lang);
@@ -71,6 +72,7 @@ const updateNotes = $('#updateNotes');
 const updateWhatsNew = $('#updateWhatsNew');
 const updateNoteList = $('#updateNoteList');
 const renderIdle = $('#renderIdle');
+const renderTitle = $('#renderTitle');
 const dropTitle = $('#renderTitle .with-mouse');
 const fileInput = $('#file');
 const tokenField = $('#tokenField');
@@ -215,7 +217,7 @@ const skinSigns = new IntersectionObserver((entries) => {
     if (!isIntersecting) continue;
     skinSigns.unobserve(target);
     const { name } = target.dataset;
-    loadSkin(name, SKIN_SIGN_ELEMENTS).then((skin) => drawSkin(target, skin, comboColors(picture.scene, skin, pictureOptions())[0]));
+    loadSkin(name, SKIN_SIGN_ELEMENTS).then((skin) => drawSkin(target, skin, comboColors(null, skin, {})[0]));
   }
 }, { rootMargin: LAZY_MARGIN });
 
@@ -246,7 +248,7 @@ downloadButton.addEventListener('click', () => downloadVideo(jobId));
 detailsOpen.addEventListener('click', () => showDetails(jobDetails.hidden));
 detailsClose.addEventListener('click', () => { showDetails(false); detailsOpen.focus(); });
 jobVideo.addEventListener('error', () => refreshVideoSource(jobVideo));
-for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
+for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'loadeddata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
 jobVideo.addEventListener('play', wakeFilm);
 for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render') toggleFilm(); });
 playToggle.addEventListener('click', toggleFilm);
@@ -302,6 +304,7 @@ window.addEventListener('drop', (event) => {
   if (route === 'skins' || file.name.toLowerCase().endsWith('.osk')) { goTo('skins'); uploadSkin(file); } else { goTo('render'); upload(file); }
 });
 new ResizeObserver(() => { syncInsets(); stage.layout(); }).observe(stageBox);
+new ResizeObserver(syncInsets).observe(renderIdle);
 new ResizeObserver(() => strip.layout()).observe($('#strip'));
 
 restoreOptions();
@@ -342,6 +345,7 @@ function showRoute(moveFocus) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
   if (route !== 'render') { jobVideo.pause(); showDetails(false); }
+  showFilm(route === 'render' && Boolean(jobVideoUrl) && jobVideo.currentTime > 0);
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
   renderBlocks(); syncInsets(); syncPicture();
@@ -439,9 +443,11 @@ function syncInsets() {
   // A phone on its side: the picture stands beside the title instead of above it.
   const low = LOW.matches ? { ...INSETS.low, left: stageBox.clientWidth * LOW_LEFT_SHARE } : null;
   const base = low ?? (PHONE.matches ? INSETS.phone : INSETS[route] ?? INSETS.render);
+  // Long words put the settings on two rows and move the title up: the play moves up with it.
+  const words = !low && route === 'render' && !renderIdle.hidden ? stageBox.clientHeight - renderTitle.getBoundingClientRect().top + WORDS_CLEAR : 0;
   const panel = [drawer, presetsDialog].find((dialog) => dialog.open) ?? (jobDetails.hidden ? null : jobDetails);
   const noticeRow = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--notice-row'));
-  stage.setInsets({ left: 0, ...base, top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 });
+  stage.setInsets({ left: 0, ...base, bottom: Math.max(base.bottom, words), top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 });
 }
 function renderScore(options) {
   const play = route === 'render' && !tokenNeeded && jobVideo.hidden ? picture.scene?.play : null;
@@ -858,7 +864,7 @@ async function freshVideoUrl(id) {
 /** The map stays on screen until the video is started: its first frames are black. */
 function showFilm(shown) {
   if (jobVideo.hidden === !shown) return;
-  jobVideo.hidden = !shown; filmShade.hidden = !shown;
+  jobVideo.hidden = !shown;
   syncMotion(); renderScore(pictureOptions()); renderFilm();
 }
 function toggleFilm() {
@@ -876,6 +882,10 @@ function openFullscreen() {
   else jobVideo.webkitEnterFullscreen?.();
 }
 function renderFilm() {
+  // Until its first picture has arrived the video lets the drawn one show through.
+  const ready = jobVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+  jobVideo.classList.toggle('ready', ready);
+  filmShade.hidden = jobVideo.hidden || !ready;
   if (!jobVideoUrl) { document.body.dataset.film = ''; return; }
   const playing = !jobVideo.paused && !jobVideo.ended;
   const duration = Number.isFinite(jobVideo.duration) ? jobVideo.duration : 0;

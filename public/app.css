@@ -34,6 +34,8 @@
     linear-gradient(to top, rgb(0 0 0) 0, rgb(0 0 0 / .94) 100px, rgb(0 0 0 / .8) 156px, rgb(0 0 0 / .4) 200px, rgb(0 0 0 / 0) 250px),
     linear-gradient(to right, rgb(0 0 0 / .8) 0, rgb(0 0 0 / .72) 36%, rgb(0 0 0 / .3) 50%, rgb(0 0 0 / 0) 62%),
     linear-gradient(to bottom, rgb(0 0 0 / .7) 0, rgb(0 0 0 / .6) 76px, rgb(0 0 0 / 0) 120px);
+  /* The video has its own counters in its corners: solid black behind the row with the time. */
+  --shade-counters: linear-gradient(to top, rgb(0 0 0) 0, rgb(0 0 0) 168px, rgb(0 0 0 / 0) 236px);
   /* Follows the words, not the band: a title of two lines gets the same ground as one of one line. */
   --shade-band: linear-gradient(to bottom, rgb(0 0 0 / 0) 0, rgb(0 0 0 / .1) 28px, rgb(0 0 0 / .26) 58px, rgb(0 0 0 / .46) 88px, rgb(0 0 0 / .68) 128px, rgb(0 0 0 / .8) 164px, rgb(0 0 0 / .94) 226px);
 
@@ -75,7 +77,9 @@ h2 { font-size: var(--size-text); font-weight: 600; line-height: 1.4; }
 .number span + span { margin-left: .28em; }
 
 /* buttons: one white one per view */
-.primary, .glass { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 8px 26px; border-radius: 24px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer; transition: background-color .16s var(--ease); }
+.primary, .glass { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 8px 26px; border-radius: 24px; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer; }
+/* Only on the way in: a button that changes its rank must not fade through its own text colour. */
+:is(.primary, .glass):hover { transition: background-color .16s var(--ease); }
 .primary { background: var(--color-ink); color: var(--color-on-white); }
 .glass { padding: 8px 22px; background: var(--color-glass); box-shadow: inset 0 0 0 1px var(--color-edge); }
 .glass:hover { background: var(--color-glass-hover); }
@@ -96,8 +100,9 @@ textarea.field { min-height: 220px; border-radius: 20px; resize: vertical; }
 .shade { position: absolute; inset: 0; background: var(--shade-stage); }
 body[data-view="skins"] .shade { background: var(--shade-stage-tall); }
 body[data-view="history"] .stage, body[data-view="diagnostics"] .stage { display: none; }
-.film { background: var(--color-bg); object-fit: contain; object-position: 50% 0; }
-.film-shade { position: fixed; pointer-events: none; }
+.film.ready { background: var(--color-bg); }
+.film { object-fit: contain; object-position: 50% 0; }
+.film-shade { position: fixed; pointer-events: none; background: var(--shade-counters), var(--shade-stage); }
 
 /* top edge */
 .top { position: absolute; z-index: 3; left: var(--edge); right: var(--edge); top: 36px; display: flex; align-items: center; gap: 28px; }
@@ -130,7 +135,7 @@ body[data-picture="none"] #renderIdle .title { font-size: clamp(54px, 8.6vw, 132
 .token .line { margin-top: 20px; }
 
 /* the settings used most */
-.quick { display: flex; flex-wrap: wrap; gap: 20px 52px; }
+.quick { display: flex; flex-wrap: wrap; gap: 20px 40px; }
 .pick { display: grid; min-width: 0; cursor: pointer; }
 .pick > span:first-child { color: var(--color-second); line-height: 1.35; }
 .pick select, .pick output, .pick > span + input + span { font-size: var(--size-number); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
@@ -185,9 +190,12 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bo
 .song:has(+ .seek:focus-visible) { outline: 2px solid var(--color-ink); outline-offset: -3px; }
 /* while the film runs untouched only the film is left */
 body[data-film="running"] { cursor: none; }
-.top, .foot > *, .film-shade { transition: opacity .3s var(--ease); }
-body[data-film="running"] :is(.top, .foot > *, .film-shade) { opacity: 0; }
-body[data-film="running"] :is(.top, .foot > *):has(:focus-visible) { opacity: 1; }
+/* the ground comes before the words and goes after them, so the video's counters never stand behind the time */
+.top, .foot > * { transition: opacity .25s .12s var(--ease); }
+.film-shade { transition: opacity .12s linear; }
+body[data-film="running"] :is(.top, .foot > *) { opacity: 0; transition-delay: 0s; }
+body[data-film="running"] .film-shade { opacity: 0; transition: opacity .25s .2s linear; }
+body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-film="running"]:has(:is(.top, .foot) :focus-visible) .film-shade { opacity: 1; }
 
 /* panels at the right edge; the picture stays in view next to them */
 .view.foot:has(#jobDetails:not([hidden])) { z-index: 4; }
@@ -304,6 +312,7 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible) { opacity: 1;
   .nav { gap: 18px; font-size: 16px; }
   .score { top: calc(64px + var(--notice-row) + env(safe-area-inset-top)); font-size: 17px; }
   .score .number { font-size: 30px; }
+  :root:has(#updateBanner:not([hidden])) .score { visibility: hidden; }
   .view.foot { padding: 200px var(--edge) calc(24px + env(safe-area-inset-bottom)); }
   .foot .title + .row { margin-top: 16px; }
   .quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; width: 100%; }
