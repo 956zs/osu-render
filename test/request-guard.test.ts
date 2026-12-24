@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { HttpDependencies } from '../src/http.js';
-import { isOwnRequest } from '../src/request-guard.js';
+import { isLocalHost, isOwnRequest } from '../src/request-guard.js';
 import type { PreflightResult } from '../src/types.js';
 
 // These checks are for servers without a token; settings are read once at import.
@@ -72,6 +72,31 @@ test('without a token, pages of other sites cannot change anything', async () =>
     assert.equal(applied(), 1);
     // A link on another site may still open the page.
     assert.equal((await app.inject({ method: 'GET', url: '/', headers: { host: other.host, 'sec-fetch-site': 'cross-site' } })).statusCode, 200);
+  });
+});
+
+test('isLocalHost accepts addresses, local names and the configured HOST', () => {
+  for (const host of [undefined, '127.0.0.1:3030', 'localhost:3030', 'LOCALHOST', 'localhost.', '[::1]:3030', '[fd7a::1]', '192.168.1.20:3030', '100.64.0.1',
+    'my-pc:3030', 'My-PC.local:3030', 'osu-render.localhost']) {
+    assert.equal(isLocalHost(host, '127.0.0.1'), true, String(host));
+  }
+  assert.equal(isLocalHost('Renders.example:3030', 'renders.EXAMPLE'), true, 'the name in HOST');
+  for (const host of ['renders.example', 'renders.example:3030', 'renders.example.', '127.0.0.1.renders.example', 'localhost.renders.example', 'notlocal.example',
+    'xlocal.host', '', ':3030', 'a b']) {
+    assert.equal(isLocalHost(host, '127.0.0.1'), false, host);
+  }
+});
+
+test('without a token, the server answers to local addresses only', async () => {
+  await withServer(async (app) => {
+    for (const url of ['/', '/health', '/api/renders', '/api/diagnostics']) {
+      const response = await app.inject({ method: 'GET', url, headers: { host: 'renders.example:3030' } });
+      assert.equal(response.statusCode, 403, url);
+      assert.equal(response.json().error.code, 'FORBIDDEN', url);
+    }
+    for (const host of ['127.0.0.1:3030', 'my-pc:3030']) {
+      assert.equal((await app.inject({ method: 'GET', url: '/api/renders', headers: { host } })).statusCode, 200, host);
+    }
   });
 });
 

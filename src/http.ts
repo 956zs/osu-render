@@ -22,7 +22,7 @@ import type { Updater } from './updater.js';
 import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
-import { isOwnRequest } from './request-guard.js';
+import { isLocalHost, isOwnRequest } from './request-guard.js';
 import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename, skinTooLarge, skinUploadPath, syncSkins } from './skins.js';
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
 import { PLUGIN_API_VERSION } from './plugins/manifest.js';
@@ -96,9 +96,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   };
   app.addHook('onRequest', async (request) => {
     // With a token the browser has nothing to send on its own, so only open servers need this.
-    if (!settings.authToken && request.method !== 'GET' && request.method !== 'HEAD' && !isOwnRequest(request.headers)) {
-      throw new AppError('FORBIDDEN', 'The server only accepts this from its own page. Open the page at the server address, or set AUTH_TOKEN.', 403);
-    }
+    if (!settings.authToken) refuseOtherSites(request);
     // Goes by the matched route, not the raw address. A signed video URL replaces the Bearer header; getVideo checks the signature.
     if (request.routeOptions.url?.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
   });
@@ -399,6 +397,15 @@ function renderOptionsFrom(fields: Record<string, unknown>): Readonly<RenderOpti
     throw new AppError('INVALID_OPTIONS', 'Render options field is invalid.', 400);
   }
   return parseRenderOptions(value.value);
+}
+
+function refuseOtherSites(request: FastifyRequest): void {
+  if (!isLocalHost(request.headers.host, settings.host)) {
+    throw new AppError('FORBIDDEN', 'Without AUTH_TOKEN the server only answers to localhost, an IP address or a local name.', 403);
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD' && !isOwnRequest(request.headers)) {
+    throw new AppError('FORBIDDEN', 'The server only accepts this from its own page. Open the page at the server address, or set AUTH_TOKEN.', 403);
+  }
 }
 
 function authorize(request: FastifyRequest): void {

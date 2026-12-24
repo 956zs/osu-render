@@ -553,7 +553,8 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 ## 安全性說明
 
 - 服務預設只監聽 `127.0.0.1`，只有你自己電腦上的程式連得到。沒有設定 token 時，上傳、刪除等操作只接受自己的頁面
-  和程式送出的，不接受其他網站送來的。
+  和程式送出的，不接受其他網站送來的；網址也只能用 `localhost`、IP 位址或區網名稱（`my-pc`、`my-pc.local`），
+  要用網域名稱開啟就必須設定 `AUTH_TOKEN`。
 - **對外開放前請先設定 `AUTH_TOKEN`**（`HOST=0.0.0.0`、port forwarding 或反向代理）。token 保護 `/api/*`；網頁上
   有欄位可以輸入。token 要經過不信任的網路時，請用 HTTPS（反向代理）。短時效、簽章過的 `previewUrl` 影片連結是
   唯一不需要 token 就能存取的 `/api` 路徑。
