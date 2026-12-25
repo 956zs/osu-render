@@ -237,6 +237,15 @@ test('the video has a volume next to the mute button that is kept for the next o
   assert.match(functionBody(script, 'restoreVolume'), /if \(saved > 0 && saved <= 1\) jobVideo\.volume = saved;/);
 });
 
+test('history rows say which difficulty it was, and their Play plays', async () => {
+  const { script } = await page();
+  assert.match(functionBody(script, 'historyLine'), /\[item\.beatmap\?\.version, ''\],\n    \[item\.player, ''\],/);
+  assert.match(functionBody(script, 'renderBand'), /iconButton\('i-play', t\('history\.preview'\), 'glass round', watch\)/);
+  assert.match(functionBody(script, 'renderJob'), /playWanted\(\);/);
+  assert.match(functionBody(script, 'showRoute'), /playWanted\(\);/);
+  assert.match(functionBody(script, 'playWanted'), /if \(wanted\) toggleFilm\(\);/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);

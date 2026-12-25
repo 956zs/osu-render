@@ -179,6 +179,8 @@ let jobShown = false;
 let jobId = null;
 // A render that is not finished keeps the Render tab while another one is watched.
 let runningId = null;
+// The render whose Play was pressed in the history: it starts as soon as its video is known.
+let playId = null;
 let jobTimer = null;
 let currentJob = null;
 let jobProblem = null;
@@ -370,8 +372,9 @@ function showRoute(moveFocus) {
   for (const tab of tabs) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
-  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; changingToken = false; }
+  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; changingToken = false; playId = null; }
   showFilm(route === 'render' && Boolean(jobVideoUrl) && jobVideo.currentTime > 0);
+  playWanted();
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
   renderBlocks(); syncInsets(); syncPicture();
@@ -800,6 +803,7 @@ function renderJob() {
 
   setJobVideo(completed ? data.previewUrl : null);
   if (completed) renderFilm(); else strip.set(value / 100);
+  playWanted();
   syncPicture();
 }
 function statusText(status, data) {
@@ -914,9 +918,17 @@ function toggleFilm() {
   jobVideo.dataset.retried = 'false';
   if (jobVideo.error) refreshVideoSource(true); else startFilm();
 }
+/** Play was pressed in the history: once the render has answered, its video starts, or there is none. */
+function playWanted() {
+  if (!playId || !currentJob || route !== 'render') return;
+  const wanted = playId === jobId && jobVideo.paused;
+  playId = null;
+  if (wanted) toggleFilm();
+}
 function startFilm() {
   showFilm(true);
-  jobVideo.play().catch(() => { /* renderFilm shows it is not playing */ });
+  // A browser that wants a click first leaves the map on screen: the first frames of the video are black.
+  jobVideo.play().catch((error) => { if (error.name === 'NotAllowedError' && !jobVideo.currentTime) showFilm(false); });
 }
 function restoreVolume() {
   const saved = Number(storageGet(localStorage, VOLUME_STORAGE_KEY));
@@ -1055,19 +1067,21 @@ function renderBand(band) {
   if (acted === band.acted) return;
   band.acted = acted;
   const open = () => { window.location.hash = `#/render/${item.id}`; };
+  const watch = () => { playId = item.id; open(); };
   if (!finished) { band.actions.replaceChildren(button(t('history.follow'), 'glass', open)); return; }
   band.actions.replaceChildren(...[
-    item.videoAvailable ? iconButton('i-play', t('history.preview'), 'glass round', open) : null,
+    item.videoAvailable ? iconButton('i-play', t('history.preview'), 'glass round', watch) : null,
     item.videoAvailable ? iconButton('i-dl', t('history.download'), 'glass round', () => downloadVideo(item.id)) : null,
     item.filesDeleted ? null : iconButton('i-del', t('history.deleteFiles'), 'glass round', () => deleteHistoryFiles(item.id)),
   ].filter(Boolean));
 }
-/** The one line under a title: when, who, how, and whatever is not as usual. */
+/** The one line under a title: when, which difficulty, who, how, and whatever is not as usual. */
 function historyLine(item) {
   const running = !TERMINAL_STATUSES.includes(item.status);
   return [
     running ? [t(`status.${item.status}`, { position: item.queuePosition || '?', progress: percent(item.progress) }, item.status), 'now-running'] : null,
     [relativeTime(item.createdAt), ''],
+    [item.beatmap?.version, ''],
     [item.player, ''],
     [item.mods, ''],
     item.error ? [errorText(item.error), 'now-running'] : item.status === 'cancelled' ? [t('status.cancelled'), ''] : null,
