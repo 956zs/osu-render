@@ -326,6 +326,8 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
   .song { height: 72px; margin: 18px calc(var(--edge) * -1) calc((24px + env(safe-area-inset-bottom)) * -1); }
   .seek[type="range"] { height: 72px; }
   .film { height: auto; bottom: auto; top: calc(96px + env(safe-area-inset-top)); }
+  /* The video is a strip here: the drawn play would go on standing above and below it. */
+  .stage[data-covered="true"] canvas { visibility: hidden; }
   .panel { padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); }
   .corner { top: calc(58px + var(--notice-row) + env(safe-area-inset-top)); }
   .view.history { padding-top: calc(118px + var(--notice-row) + env(safe-area-inset-top)); }

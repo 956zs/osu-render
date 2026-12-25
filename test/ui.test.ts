@@ -189,6 +189,15 @@ test('controls that are faded out take no taps, and the tap that wakes them pres
   assert.match(script, /window\.addEventListener\('click', \(event\) => \{\n  if \(document\.body\.dataset\.film !== 'running' \|\| !event\.detail\) return;\n  event\.stopPropagation\(\); event\.preventDefault\(\); wakeFilm\(\);\n\}, true\);/);
 });
 
+test('the ground under the words stays while seeking, and the drawn play makes room for the video on a phone', async () => {
+  const { script, css } = await page();
+  const film = functionBody(script, 'renderFilm');
+  assert.match(film, /jobVideo\.seeking && jobVideo\.classList\.contains\('ready'\)/);
+  assert.match(film, /stageBox\.dataset\.covered = String\(!filmShade\.hidden\);/);
+  const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+  assert.match(phone, /\.stage\[data-covered="true"\] canvas \{ visibility: hidden; \}/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);

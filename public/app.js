@@ -894,10 +894,11 @@ function openFullscreen() {
   else jobVideo.webkitEnterFullscreen?.();
 }
 function renderFilm() {
-  // Until its first picture has arrived the video lets the drawn one show through.
-  const ready = jobVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+  // Until its first picture has arrived the video lets the drawn one show through. Seeking keeps the picture it had.
+  const ready = jobVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || (jobVideo.seeking && jobVideo.classList.contains('ready'));
   jobVideo.classList.toggle('ready', ready);
   filmShade.hidden = jobVideo.hidden || !ready;
+  stageBox.dataset.covered = String(!filmShade.hidden);
   if (!jobVideoUrl) { document.body.dataset.film = ''; return; }
   const playing = !jobVideo.paused && !jobVideo.ended;
   const duration = Number.isFinite(jobVideo.duration) ? jobVideo.duration : 0;
