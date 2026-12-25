@@ -62,6 +62,9 @@ test('every address that reaches an /api route needs the token', async () => {
       assert.equal(await rawStatus(port, `GET ${target}`), 401, target);
       assert.equal(await rawStatus(port, `GET ${target}`, [`Authorization: Bearer ${TOKEN}`]), 200, target);
     }
+    for (const target of [`/api/renders/${ID}/scene`, `/%61pi/renders/${ID}/background`, '/api/skins/default', '/%61pi/skins/default/cursor']) {
+      assert.equal(await rawStatus(port, `GET ${target}`), 401, target);
+    }
     for (const target of ['/api/update/apply', '/%61pi/update/apply', 'http://127.0.0.1/api/update/apply']) {
       assert.equal(await rawStatus(port, `POST ${target}`, ['Content-Length: 0']), 401, target);
     }
