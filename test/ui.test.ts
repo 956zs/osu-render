@@ -308,6 +308,19 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(markup, /`/);
 });
 
+test('long names of skins and presets stay on one line and in their column', async () => {
+  const { css } = await page();
+  const select = /^\.pick select \{([^}]*)\}/m.exec(css)?.[1] ?? '';
+  for (const rule of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap']) assert.ok(select.includes(rule), rule);
+  assert.match(css, /@supports \(appearance: base-select\) \{[\s\S]*?\n  \.pick select \{ display: -webkit-box; [^}]*-webkit-line-clamp: 1;/);
+  assert.match(css, /^\.presets \{ display: grid; grid-template-columns: minmax\(0, 1fr\); \}/m);
+});
+
+test('no line of words is set tighter than its letters allow', async () => {
+  const { css } = await page();
+  for (const [, spacing] of css.matchAll(/letter-spacing: -([.\d]+)em/g)) assert.ok(Number(spacing) <= 0.035, `-${spacing}em`);
+});
+
 test('motion respects prefers-reduced-motion and focus stays visible', async () => {
   const { css } = await page();
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none !important; transition: none !important;/);
