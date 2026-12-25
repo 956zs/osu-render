@@ -260,9 +260,26 @@ test('watching an old render does not make the Render tab forget the one that is
 test('the video has a volume next to the mute button that is kept for the next one', async () => {
   const { markup, script } = await page();
   assert.match(startTag(section(markup, 'view-render'), 'volume'), /type="range" class="volume" id="volume" min="0" max="1"/);
-  assert.match(script, /if \(value > 0\) jobVideo\.volume = value; jobVideo\.muted = value === 0;/);
+  assert.match(script, /volume\.addEventListener\('input', \(\) => setVolume\(Number\(volume\.value\)\)\);/);
   assert.match(script, /if \(jobVideo\.volume > 0\) storageSet\(localStorage, VOLUME_STORAGE_KEY, String\(jobVideo\.volume\)\);/);
   assert.match(functionBody(script, 'restoreVolume'), /if \(saved > 0 && saved <= 1\) jobVideo\.volume = saved;/);
+});
+
+test('the mute button brings back the volume from before a drag down to nothing', async () => {
+  const { script } = await page();
+  assert.match(script, /for \(const event of \['pointerdown', 'keydown'\]\) volume\.addEventListener\(event, \(press\) => \{ if \(!press\.repeat\) volumeBefore = jobVideo\.volume; \}\);/);
+  const drag = (from: number, ...steps: number[]) => {
+    const around = { jobVideo: { volume: from, muted: false }, volumeBefore: from };
+    const setVolume = pageFunction<(value: number) => void>(script, 'setVolume', around);
+    for (const step of steps) setVolume(step);
+    return around.jobVideo;
+  };
+  assert.deepEqual(drag(0.6, 0.4, 0.2, 0.05, 0), { volume: 0.6, muted: true }, 'not the last step before nothing');
+  assert.deepEqual(drag(0.6, 0.05, 0, 0.05, 0.3), { volume: 0.3, muted: false }, 'down and up again');
+  assert.deepEqual(drag(0.6, 0), { volume: 0.6, muted: true }, 'one jump');
+  const untouched = { jobVideo: { volume: 0.5, muted: false }, volumeBefore: null };
+  pageFunction<(value: number) => void>(script, 'setVolume', untouched)(0);
+  assert.deepEqual(untouched.jobVideo, { volume: 0.5, muted: true }, 'set by a tool that presses nothing');
 });
 
 test('history rows say which difficulty it was, and their Play plays', async () => {

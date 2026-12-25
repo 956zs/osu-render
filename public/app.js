@@ -195,6 +195,8 @@ let filmFrame = 0;
 // Play was pressed and nobody paused. The browser pauses a video that fails, before it says so.
 let filmWanted = false;
 let filmIdle = null;
+// The volume when the slider was taken hold of: on the way down to nothing it passes every step.
+let volumeBefore = null;
 let historyItems = null;
 let historyMessage = null;
 let historyTimer = null;
@@ -266,8 +268,9 @@ jobVideo.addEventListener('pause', () => { if (!jobVideo.error) filmWanted = fal
 for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render' && !jobVideo.controls) toggleFilm(); });
 playToggle.addEventListener('click', toggleFilm);
 muteToggle.addEventListener('click', () => { jobVideo.muted = !jobVideo.muted; });
-// Down to nothing means muted: the button next to it brings back the volume from before.
-volume.addEventListener('input', () => { const value = Number(volume.value); if (value > 0) jobVideo.volume = value; jobVideo.muted = value === 0; });
+// A held key repeats and reports a change for every step, so a drag and a held key count from their first press.
+for (const event of ['pointerdown', 'keydown']) volume.addEventListener(event, (press) => { if (!press.repeat) volumeBefore = jobVideo.volume; });
+volume.addEventListener('input', () => setVolume(Number(volume.value)));
 jobVideo.addEventListener('volumechange', () => { if (jobVideo.volume > 0) storageSet(localStorage, VOLUME_STORAGE_KEY, String(jobVideo.volume)); });
 fullscreenButton.addEventListener('click', openFullscreen);
 document.addEventListener('fullscreenchange', () => {
@@ -950,6 +953,11 @@ function startFilm() {
   showFilm(true);
   // A browser that wants a click first leaves the map on screen: the first frames of the video are black.
   jobVideo.play().catch((error) => { if (error.name === 'NotAllowedError' && !jobVideo.currentTime) showFilm(false); });
+}
+/** Down to nothing means muted: the button next to the slider brings back the volume from before. */
+function setVolume(value) {
+  jobVideo.volume = value > 0 ? value : volumeBefore ?? jobVideo.volume;
+  jobVideo.muted = value === 0;
 }
 function restoreVolume() {
   const saved = Number(storageGet(localStorage, VOLUME_STORAGE_KEY));
