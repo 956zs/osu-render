@@ -23,6 +23,11 @@ const FOLLOW_MAX_LAG_MS = 9000;
 // A cut lands this far behind danser, so that the picture has something to play until the next progress report.
 const FOLLOW_CUT_BACK_MS = 3600;
 const FOLLOW_MAX_RATE = 2;
+/** Time between two pictures: no faster than about 60 a second on a quick screen, and half of that while danser needs the GPU. */
+const FRAME_MS = 12;
+const SPARE_FRAME_MS = 30;
+/** The play on the start and skin pages stands still when nobody has touched the page for this long. */
+const IDLE_MS = 60_000;
 const FULL_LINES = 1080;
 /** Smallest playfield, in screen pixels per osu! pixel: a very low window has no room left between the words. */
 const MIN_SCALE = 0.2;
@@ -206,7 +211,9 @@ export class Stage {
     this.painter = new Painter();
     this.scene = null; this.image = null; this.options = {};
     this.insets = { top: 0, right: 0, bottom: 0, left: 0 };
-    this.time = 0; this.mode = null; this.frame = 0; this.last = 0;
+    this.time = 0; this.mode = null; this.frame = 0; this.last = 0; this.touched = 0;
+    /** True while a render runs or waits: half the frames. */
+    this.spare = false;
     this.bodies = new Map();
     this.still = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.still.addEventListener('change', () => this.wake());
@@ -238,7 +245,13 @@ export class Stage {
   }
 
   /** Runs the map in a loop at its own speed. */
-  play(from) { this.time = from; this.mode = { name: 'play', from }; this.wake(); }
+  play(from) { this.time = from; this.mode = { name: 'play', from }; this.touched = performance.now(); this.wake(); }
+
+  /** Somebody is at the page: the play goes on. */
+  touch() {
+    this.touched = performance.now();
+    if (this.mode?.name === 'play' && !this.frame && !this.still.matches) this.wake();
+  }
 
   /** Goes along with danser: never past `until`, at `rate` times the song's own speed. */
   follow(at, until, rate) {
@@ -264,10 +277,11 @@ export class Stage {
   }
 
   tick(now) {
+    if (this.mode.name === 'play' && now - this.touched > IDLE_MS) { this.frame = 0; return; }
     this.frame = requestAnimationFrame(this.tick);
     const passed = Math.min(100, now - this.last);
-    // danser needs the GPU more than this page does: half the frames while it works.
-    if (this.mode.name === 'follow' && passed < 30) return;
+    // danser needs the GPU more than this page does.
+    if (passed < (this.spare || this.mode.name === 'follow' ? SPARE_FRAME_MS : FRAME_MS)) return;
     this.last = now;
     if (this.mode.name === 'play') {
       this.time = skipBreak(this.scene, this.time + passed * this.scene.rate);

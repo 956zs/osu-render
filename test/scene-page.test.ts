@@ -12,6 +12,10 @@ interface ScenePage {
   songTime(timeline: NonNullable<Scene['timeline']>, videoMs: number): number;
   bestMoment(scene: Scene): number;
   skipBreak(scene: Scene, time: number): number;
+  Stage: new (playfield: object, backdrop: object) => {
+    spare: boolean; frame: number;
+    show(scene: Scene, image: null): void; play(from: number): void; touch(): void; tick(now: number): void;
+  };
 }
 
 // The page has no bundler: public/scene.js is imported here as the browser imports it.
@@ -54,6 +58,45 @@ test('the moment shown on its own lies inside a slider in the middle of the map'
   assert.equal(page.bestMoment(scene([circle(1000)])), 880);
   const time = page.bestMoment(scene([circle(0), slider(4000, 5000), circle(5200), circle(10000)]));
   assert.ok(time > 4000 && time < 5000, String(time));
+});
+
+/** A stage on canvases without a size that only count how often they are drawn. */
+function countingStage(): { stage: InstanceType<ScenePage['Stage']>; draws: () => number } {
+  let draws = 0;
+  Object.assign(globalThis, {
+    window: { matchMedia: () => ({ matches: false, addEventListener: () => undefined }), devicePixelRatio: 1 },
+    requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined,
+  });
+  const canvas = { clientWidth: 0, clientHeight: 0, addEventListener: () => undefined, getContext: () => ({ setTransform: () => undefined, clearRect: () => { draws += 1; } }) };
+  const stage = new page.Stage(canvas, canvas);
+  stage.show(scene([circle(1000), circle(2000)]), null);
+  stage.play(1000);
+  draws = 0;
+  return { stage, draws: () => draws };
+}
+
+test('the play is drawn about 60 times a second at most, and half as often while a render runs', () => {
+  for (const [spare, least, most] of [[false, 50, 85], [true, 20, 34]] as const) {
+    const { stage, draws } = countingStage();
+    stage.spare = spare;
+    const start = performance.now();
+    for (let frame = 1; frame <= 165; frame += 1) stage.tick(start + frame * 1000 / 165);
+    assert.ok(draws() >= least && draws() <= most, `${draws()} pictures in a second, spare ${spare}`);
+  }
+});
+
+test('the play stands still after a minute without a hand on the page and goes on with the next one', () => {
+  const { stage, draws } = countingStage();
+  const start = performance.now();
+  stage.tick(start + 59_000);
+  assert.equal(draws(), 1);
+  stage.tick(start + 61_000);
+  assert.equal(draws(), 1);
+  assert.equal(stage.frame, 0, 'no further frame is asked for');
+  stage.touch();
+  assert.equal(stage.frame, 1);
+  stage.tick(performance.now() + 20);
+  assert.equal(draws(), 2);
 });
 
 test('a preview goes over breaks, not over short pauses', () => {

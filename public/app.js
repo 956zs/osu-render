@@ -7,6 +7,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ROUTES = ['render', 'history', 'skins', 'diagnostics'];
 const DEFAULT_ROUTE = 'render';
+const PICTURE_ROUTES = ['render', 'skins'];
 const FALLBACK_LANGUAGE = 'en';
 const LANGUAGE_STORAGE_KEY = 'language';
 const TOKEN_STORAGE_KEY = 'serviceToken';
@@ -281,7 +282,7 @@ seek.addEventListener('keydown', (event) => {
   if (!step || !jobVideo.duration) return;
   event.preventDefault(); seekFilm(jobVideo.currentTime + step);
 });
-for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => { if (!isTapOnFilm(input)) wakeFilm(); });
+for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => { stage.touch(); if (!isTapOnFilm(input)) wakeFilm(); });
 // A tap while only the film is on screen brings the controls back and does nothing else. A screen reader's press
 // (detail 0) names its control and goes through.
 window.addEventListener('click', (event) => {
@@ -423,7 +424,7 @@ function wantedPictures() {
   return (historyItems ?? []).filter((item) => item.beatmap).slice(0, PICTURE_TRIES).map((item) => item.id);
 }
 async function syncPicture() {
-  if (route !== 'render' && route !== 'skins') { stage.stop(); motionKey = null; return; }
+  if (!PICTURE_ROUTES.includes(route)) { stage.stop(); motionKey = null; return; }
   const ids = wantedPictures();
   // Before the first answer about past renders nobody knows whether there is a picture.
   if (!ids.length && historyItems === null && !historyMessage && !jobShown) return;
@@ -459,7 +460,7 @@ function syncMotion() {
   const { scene } = picture;
   const data = jobShown && route === 'render' ? currentJob : null;
   const key = JSON.stringify([picture.id, route === 'render' && jobShown, data?.status, data?.status === 'rendering' ? [data.progress, data.speed] : null, !jobVideo.hidden]);
-  if (!scene || key === motionKey) return;
+  if (!scene || !PICTURE_ROUTES.includes(route) || key === motionKey) return;
   motionKey = key;
   if (!(route === 'render' && jobShown)) { stage.play(bestMoment(scene)); return; }
   if (!jobVideo.hidden) { stage.stop(); return; }
@@ -988,7 +989,7 @@ async function loadHistory(message = null) {
     const data = await readJson(response);
     if (isUnauthorized(response, data)) { historyItems = null; historyMessage = { key: 'diagnostics.needsToken' }; }
     else if (!response.ok || !Array.isArray(data?.renders)) historyMessage = { key: 'history.failed' };
-    else { historyItems = data.renders; historyMessage = message; }
+    else { historyItems = data.renders; historyMessage = message; stage.spare = historyItems.some((item) => !TERMINAL_STATUSES.includes(item.status)); }
   } catch { historyMessage = { key: 'history.failed' }; }
   if (historyItems?.some((item) => item.id === runningId && TERMINAL_STATUSES.includes(item.status))) releaseRenderTab();
   renderHistory();
