@@ -183,6 +183,8 @@ let uploading = false;
 let jobVideoUrl = null;
 let spokenStatus = null;
 let filmFrame = 0;
+// Play was pressed and nobody paused. The browser pauses a video that fails, before it says so.
+let filmWanted = false;
 let filmIdle = null;
 let historyItems = null;
 let historyMessage = null;
@@ -247,9 +249,10 @@ anotherButton.addEventListener('click', resetJob);
 downloadButton.addEventListener('click', () => downloadVideo(jobId));
 detailsOpen.addEventListener('click', () => showDetails(jobDetails.hidden));
 detailsClose.addEventListener('click', () => { showDetails(false); detailsOpen.focus(); });
-jobVideo.addEventListener('error', () => refreshVideoSource(jobVideo));
+jobVideo.addEventListener('error', () => refreshVideoSource());
 for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'loadeddata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
-jobVideo.addEventListener('play', wakeFilm);
+jobVideo.addEventListener('play', () => { filmWanted = true; wakeFilm(); });
+jobVideo.addEventListener('pause', () => { if (!jobVideo.error) filmWanted = false; });
 // In full screen the browser's own controls take the clicks and the keys.
 for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render' && !jobVideo.controls) toggleFilm(); });
 playToggle.addEventListener('click', toggleFilm);
@@ -851,20 +854,25 @@ function setJobVideo(url) {
   if (url === jobVideoUrl) return;
   // A new signed URL for the same video (each poll signs again) must not restart playback.
   if (url && jobVideoUrl && url.split('?')[0] === jobVideoUrl.split('?')[0]) { jobVideoUrl = url; return; }
-  jobVideoUrl = url;
+  jobVideoUrl = url; filmWanted = false;
   showFilm(false);
-  if (url) { jobVideo.dataset.id = jobId; jobVideo.dataset.retried = 'false'; jobVideo.src = url; } else { jobVideo.pause(); jobVideo.removeAttribute('src'); jobVideo.load(); }
+  if (url) { jobVideo.dataset.retried = 'false'; jobVideo.src = url; } else { jobVideo.pause(); jobVideo.removeAttribute('src'); jobVideo.load(); }
 }
-async function refreshVideoSource(video) {
-  // Signed links expire; fetch a fresh one once per failure.
-  const id = video.dataset.id;
-  if (!id || !jobVideoUrl || video.dataset.retried === 'true') return;
-  video.dataset.retried = 'true';
-  const at = video.currentTime;
-  const url = await freshVideoUrl(id);
-  if (!url || id !== jobId) return;
-  video.src = url;
-  if (at > 0) video.currentTime = at;
+/** Signed links expire and files are deleted: ask once for the render again. It has a new link, or the map comes back. */
+async function refreshVideoSource(wanted = filmWanted) {
+  if (!jobVideoUrl) return;
+  const [id, at, retried] = [jobId, jobVideo.currentTime, jobVideo.dataset.retried === 'true'];
+  jobVideo.dataset.retried = 'true';
+  if (!retried) await pollJob();
+  if (id !== jobId || !jobVideoUrl) return;
+  if (retried || jobOffline) {
+    jobVideo.pause();
+    if (wanted) { jobProblem = { key: jobOffline ? 'job.unreachable' : 'errors.INTERNAL_ERROR' }; renderJob(); }
+    return;
+  }
+  jobVideo.src = jobVideoUrl;
+  if (at > 0) jobVideo.currentTime = at;
+  if (wanted) startFilm();
 }
 async function freshVideoUrl(id) {
   try {
@@ -881,7 +889,14 @@ function showFilm(shown) {
 }
 function toggleFilm() {
   if (!jobVideoUrl) return;
-  if (jobVideo.paused) { showFilm(true); jobVideo.play().catch(() => { /* renderFilm shows it is not playing */ }); } else jobVideo.pause();
+  if (!jobVideo.paused) { jobVideo.pause(); return; }
+  // Each press may ask for one new link.
+  jobVideo.dataset.retried = 'false';
+  if (jobVideo.error) refreshVideoSource(true); else startFilm();
+}
+function startFilm() {
+  showFilm(true);
+  jobVideo.play().catch(() => { /* renderFilm shows it is not playing */ });
 }
 function seekFilm(seconds) {
   showFilm(true);
@@ -1037,6 +1052,7 @@ async function deleteHistoryFiles(id) {
   if (!window.confirm(t('history.confirmDelete'))) return;
   let response;
   try { response = await api(`/api/renders/${id}/files`, { method: 'DELETE' }); } catch { response = null; }
+  if (id === jobId) pollJob();
   await loadHistory(response?.ok ? null : (response && (await readJson(response))?.error) ?? { key: 'history.failed' });
 }
 function mapTitle(beatmap) {

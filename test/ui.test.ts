@@ -198,6 +198,18 @@ test('the ground under the words stays while seeking, and the drawn play makes r
   assert.match(phone, /\.stage\[data-covered="true"\] canvas \{ visibility: hidden; \}/);
 });
 
+test('a video whose link ran out plays on, one that is gone gives the map and a message back', async () => {
+  const { script } = await page();
+  const refresh = functionBody(script, 'refreshVideoSource');
+  assert.match(refresh, /if \(!retried\) await pollJob\(\);/, 'the render itself is asked again');
+  assert.match(refresh, /if \(wanted\) startFilm\(\);/);
+  assert.match(script, /async function refreshVideoSource\(wanted = filmWanted\)/, 'a failed video is paused already when it says so');
+  assert.match(script, /jobVideo\.addEventListener\('pause', \(\) => \{ if \(!jobVideo\.error\) filmWanted = false; \}\);/);
+  assert.match(refresh, /if \(wanted\) \{ jobProblem = [^;]*; renderJob\(\); \}/);
+  assert.match(functionBody(script, 'toggleFilm'), /jobVideo\.dataset\.retried = 'false';/);
+  assert.match(functionBody(script, 'deleteHistoryFiles'), /if \(id === jobId\) pollJob\(\);/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);
