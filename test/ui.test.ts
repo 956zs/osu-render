@@ -210,6 +210,17 @@ test('a video whose link ran out plays on, one that is gone gives the map and a 
   assert.match(functionBody(script, 'deleteHistoryFiles'), /if \(id === jobId\) pollJob\(\);/);
 });
 
+test('watching an old render does not make the Render tab forget the one that is running', async () => {
+  const { script } = await page();
+  assert.match(functionBody(script, 'renderHash'), /const id = runningId \?\? jobId;/);
+  const open = functionBody(script, 'openJob');
+  assert.match(open, /^\n  if \(currentJob && !TERMINAL_STATUSES\.includes\(currentJob\.status\)\) runningId = jobId;\n  leaveJob\(\);/);
+  assert.match(open, /storageSet\(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId \?\? id\)/);
+  assert.match(functionBody(script, 'restoreJob'), /else if \(at\.id !== stored\) runningId = stored;/);
+  assert.match(functionBody(script, 'pollJob'), /if \(id === runningId\) releaseRenderTab\(\);/);
+  assert.match(functionBody(script, 'loadHistory'), /item\.id === runningId && TERMINAL_STATUSES\.includes\(item\.status\)\)\) releaseRenderTab\(\);/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);

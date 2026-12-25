@@ -173,6 +173,8 @@ let health = null;
 let tokenNeeded = false;
 let jobShown = false;
 let jobId = null;
+// A render that is not finished keeps the Render tab while another one is watched.
+let runningId = null;
 let jobTimer = null;
 let currentJob = null;
 let jobProblem = null;
@@ -346,7 +348,8 @@ function goTo(name) {
   if (route !== name) window.location.hash = name === 'render' ? renderHash() : `#/${name}`;
 }
 function renderHash() {
-  return jobId ? `#/render/${jobId}` : '#/render';
+  const id = runningId ?? jobId;
+  return id ? `#/render/${id}` : '#/render';
 }
 function showRoute(moveFocus) {
   const next = readHash();
@@ -644,7 +647,7 @@ async function upload(file) {
     renderJob();
     return;
   }
-  jobId = data.id;
+  jobId = data.id; runningId = null;
   storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId);
   if (route === 'render') window.history.replaceState(null, '', renderHash());
   currentJob = { id: jobId, status: data.status ?? 'resolving', progress: 0 };
@@ -656,18 +659,20 @@ async function upload(file) {
 function restoreJob() {
   const stored = storageGet(sessionStorage, ACTIVE_JOB_STORAGE_KEY);
   const at = readHash();
-  if (stored && JOB_ID.test(stored) && at.name === 'render' && !at.id) window.history.replaceState(null, '', `#/render/${stored}`);
+  if (!stored || !JOB_ID.test(stored) || at.name !== 'render') return;
+  if (!at.id) window.history.replaceState(null, '', `#/render/${stored}`); else if (at.id !== stored) runningId = stored;
 }
 function openJob(id) {
+  if (currentJob && !TERMINAL_STATUSES.includes(currentJob.status)) runningId = jobId;
   leaveJob();
   jobId = id; jobShown = true; lastFile = null; jobFileName = '';
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, id);
+  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId ?? id);
   renderBlocks(); renderJob();
   startJobPolling();
 }
 function closeJob() {
   leaveJob();
-  jobShown = false; lastFile = null; jobFileName = '';
+  jobShown = false; lastFile = null; jobFileName = ''; runningId = null;
   storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
   renderBlocks(); syncPicture();
 }
@@ -681,6 +686,12 @@ function resetJob() {
   closeJob();
   if (window.location.hash !== '#/render') window.location.hash = '#/render';
   fileInput.focus();
+}
+/** The render that kept the Render tab is finished: the one on screen has it again. */
+function releaseRenderTab() {
+  runningId = null;
+  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId);
+  renderBlocks();
 }
 function startJobPolling() {
   stopJobPolling();
@@ -706,7 +717,7 @@ async function pollJob() {
     jobProblem = response.status === 404 ? { key: 'job.notFound' } : data?.error ?? { key: 'errors.INTERNAL_ERROR' };
     if (response.status === 404 || response.status === 401) {
       stopJobPolling();
-      if (response.status === 404) storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
+      if (response.status === 404) { if (id === runningId) runningId = null; storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId); }
     }
     renderJob();
     return;
@@ -716,6 +727,7 @@ async function pollJob() {
   renderJob();
   if (TERMINAL_STATUSES.includes(data.status)) {
     stopJobPolling();
+    if (id === runningId) releaseRenderTab();
     if (!wasTerminal) { loadHealth(); loadHistory(); }
   }
 }
@@ -953,6 +965,7 @@ async function loadHistory(message = null) {
     else if (!response.ok || !Array.isArray(data?.renders)) historyMessage = { key: 'history.failed' };
     else { historyItems = data.renders; historyMessage = message; }
   } catch { historyMessage = { key: 'history.failed' }; }
+  if (historyItems?.some((item) => item.id === runningId && TERMINAL_STATUSES.includes(item.status))) releaseRenderTab();
   renderHistory();
   if (!jobShown) syncPicture();
   clearTimeout(historyTimer);
