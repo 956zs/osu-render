@@ -182,6 +182,13 @@ test('in full screen the browser controls get the clicks and the keys', async ()
   assert.match(css, /\.film:fullscreen \{ object-position: 50% 50%; \}/);
 });
 
+test('controls that are faded out take no taps, and the tap that wakes them presses nothing', async () => {
+  const { script, css } = await page();
+  assert.match(css, /body\[data-film="running"\] :is\(\.top, \.view\.foot\) :is\([^)]*\.seek\) \{ pointer-events: none; \}/);
+  assert.match(functionBody(script, 'isTapOnFilm'), /dataset\.film === 'running'[\s\S]*event\.pointerType !== 'mouse'/);
+  assert.match(script, /window\.addEventListener\('click', \(event\) => \{\n  if \(document\.body\.dataset\.film !== 'running' \|\| !event\.detail\) return;\n  event\.stopPropagation\(\); event\.preventDefault\(\); wakeFilm\(\);\n\}, true\);/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);

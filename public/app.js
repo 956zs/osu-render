@@ -267,7 +267,13 @@ seek.addEventListener('keydown', (event) => {
   if (!step || !jobVideo.duration) return;
   event.preventDefault(); seekFilm(jobVideo.currentTime + step);
 });
-for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, wakeFilm);
+for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => { if (!isTapOnFilm(input)) wakeFilm(); });
+// A tap while only the film is on screen brings the controls back and does nothing else. A screen reader's press
+// (detail 0) names its control and goes through.
+window.addEventListener('click', (event) => {
+  if (document.body.dataset.film !== 'running' || !event.detail) return;
+  event.stopPropagation(); event.preventDefault(); wakeFilm();
+}, true);
 moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); syncInsets(); });
 presetsOpen.addEventListener('click', () => { presetsDialog.showModal(); syncInsets(); });
 for (const [dialog, close] of [[drawer, drawerClose], [presetsDialog, presetsClose]]) {
@@ -908,6 +914,10 @@ function renderFilm() {
   strip.set(share);
   cancelAnimationFrame(filmFrame);
   if (playing) filmFrame = requestAnimationFrame(renderFilm); else wakeFilm();
+}
+/** A finger cannot see what it is about to press: the controls stay away until the tap has ended in a click. */
+function isTapOnFilm(event) {
+  return document.body.dataset.film === 'running' && Boolean(event.pointerType) && event.pointerType !== 'mouse';
 }
 /** While the video runs and nobody touches anything, only the video is left on screen. */
 function wakeFilm() {

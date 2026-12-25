@@ -194,6 +194,7 @@ body[data-film="running"] { cursor: none; }
 .top, .foot > * { transition: opacity .25s .12s var(--ease); }
 .film-shade { transition: opacity .12s linear; }
 body[data-film="running"] :is(.top, .foot > *) { opacity: 0; transition-delay: 0s; }
+body[data-film="running"] :is(.top, .view.foot) :is(a, button, label, input, .seek) { pointer-events: none; }
 body[data-film="running"] .film-shade { opacity: 0; transition: opacity .25s .2s linear; }
 body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-film="running"]:has(:is(.top, .foot) :focus-visible) .film-shade { opacity: 1; }
 
