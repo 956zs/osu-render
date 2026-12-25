@@ -644,11 +644,17 @@ Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` �
 
 ## Notas de seguridad
 
-- Por defecto el servicio escucha en `127.0.0.1`, así que solo tu propio equipo puede conectarse.
+- Por defecto el servicio escucha en `127.0.0.1`, así que solo los programas de tu propio equipo pueden conectarse. Sin
+  token, solo acepta subidas, borrados y otras acciones desde su propia página y desde programas, no desde otros sitios web.
+  Además solo responde a `localhost`, direcciones IP y nombres locales (`mi-pc`, `mi-pc.local`); para abrirlo con un nombre
+  de dominio hace falta `AUTH_TOKEN`.
 - **Define `AUTH_TOKEN` antes de exponerlo** (`HOST=0.0.0.0`, reenvío de puertos o un reverse proxy). El token
   protege `/api/*`; la página web tiene un campo para ingresarlo. Usa HTTPS (con un reverse proxy) si el token
   pasa por una red en la que no confías. Los enlaces `previewUrl` firmados y de corta duración son la única forma
   de acceder a una ruta `/api` sin el token.
+- Se confía en todos los que tienen el token. El historial y los límites van por dirección de cliente. Con un reverse
+  proxy en el mismo equipo, esa es la dirección que el proxy agrega a `X-Forwarded-For`; quienes entran por un
+  proxy en otro equipo cuentan como un solo cliente.
 - La página se sirve con una Content-Security-Policy estricta: scripts, estilos y peticiones solo del mismo origen,
   sin scripts ni estilos en línea, y no se puede incrustar en otras páginas (`frame-ancestors 'none'`).
 - El navegador no puede pasar argumentos arbitrarios a danser o FFmpeg ni rutas de archivos. Las opciones de

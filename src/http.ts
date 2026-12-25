@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -24,6 +25,7 @@ import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
 import { readRenderBackground, readRenderScene, type SceneSources } from './render-scene.js';
 import { readImage, type ImageFile } from './image-file.js';
 import { readSkinPreview, skinElementFile } from './skin-preview.js';
+import { isLocalHost, isOwnRequest } from './request-guard.js';
 import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename, skinTooLarge, skinUploadPath, syncSkins } from './skins.js';
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
 import { PLUGIN_API_VERSION } from './plugins/manifest.js';
@@ -44,7 +46,7 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
   '/mona-sans.woff2': ['mona-sans.woff2', 'font/woff2'],
 });
-const SIGNED_VIDEO_PATH = /^\/api\/renders\/[a-f0-9-]{36}\/video\?/i;
+const VIDEO_ROUTE = '/api/renders/:id/video';
 
 export interface HttpDependencies {
   database: RenderDatabase;
@@ -70,7 +72,8 @@ export interface HttpDependencies {
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024 });
+  // Only a reverse proxy on this machine may name the client (X-Forwarded-For).
+  const app = Fastify({ logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024, trustProxy: 'loopback' });
   await app.register(multipart, {
     limits: { fileSize: limits.maxOsrBytes, files: 1, fields: 1, fieldSize: 4096, parts: 2 },
     throwFileSizeLimit: true,
@@ -101,8 +104,10 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
     return diagnosticsCache.report;
   };
   app.addHook('onRequest', async (request) => {
-    // A signed video URL replaces the Bearer header; getVideo checks the signature.
-    if (request.url.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
+    // With a token the browser has nothing to send on its own, so only open servers need this.
+    if (!settings.authToken) refuseOtherSites(request);
+    // Goes by the matched route, not the raw address. A signed video URL replaces the Bearer header; getVideo checks the signature.
+    if (request.routeOptions.url?.startsWith('/api/') && !isSignedVideoRequest(request)) authorize(request);
   });
   app.setErrorHandler((error, request, reply) => {
     const safe = publicError(error);
@@ -160,11 +165,11 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/renders', async (request, reply) => reply.header('Cache-Control', 'no-store')
     .send(await listHistory(request, deps)));
   app.get('/api/renders/:id', async (request, reply) => getRender(request, reply, deps));
-  app.get('/api/renders/:id/video', async (request, reply) => getVideo(request, reply, deps));
   app.get('/api/renders/:id/scene', async (request, reply) => reply.header('Cache-Control', 'no-store')
     .send(await readRenderScene(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene)));
   app.get('/api/renders/:id/background', async (request, reply) => sendImage(reply,
     await readRenderBackground(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene), 'private, max-age=86400'));
+  app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
   return app;
@@ -369,7 +374,7 @@ async function loadTranslations(directory: string): Promise<Map<string, string>>
 }
 
 function isSignedVideoRequest(request: FastifyRequest): boolean {
-  return request.method === 'GET' && SIGNED_VIDEO_PATH.test(request.url)
+  return request.method === 'GET' && request.routeOptions.url === VIDEO_ROUTE
     && (request.query as { sig?: unknown } | undefined)?.sig !== undefined;
 }
 
@@ -414,7 +419,7 @@ function routeId(request: FastifyRequest): string {
 }
 
 function clientKeyFor(request: FastifyRequest): string {
-  return request.ip ?? 'unknown';
+  return isIP(request.ip) ? request.ip : request.socket.remoteAddress ?? 'unknown';
 }
 
 /** Plugin options checked against the installed manifests; options of plugins not installed are dropped. */
@@ -441,6 +446,15 @@ function renderOptionsFrom(fields: Record<string, unknown>): Readonly<RenderOpti
     throw new AppError('INVALID_OPTIONS', 'Render options field is invalid.', 400);
   }
   return parseRenderOptions(value.value);
+}
+
+function refuseOtherSites(request: FastifyRequest): void {
+  if (!isLocalHost(request.headers.host, settings.host)) {
+    throw new AppError('FORBIDDEN', 'Without AUTH_TOKEN the server only answers to localhost, an IP address or a local name.', 403);
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD' && !isOwnRequest(request.headers)) {
+    throw new AppError('FORBIDDEN', 'The server only accepts this from its own page. Open the page at the server address, or set AUTH_TOKEN.', 403);
+  }
 }
 
 function authorize(request: FastifyRequest): void {

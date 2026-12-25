@@ -620,11 +620,17 @@ per render, 5 uploads per minute and 3 unfinished jobs per client.
 
 ## Security notes
 
-- The service listens on `127.0.0.1` by default, so only your own machine can reach it.
+- The service listens on `127.0.0.1` by default, so only programs on your own machine can reach it. Without a token
+  it takes uploads, deletions and other actions only from its own page and from programs, not from other websites.
+  It then answers only to `localhost`, IP addresses and local names (`my-pc`, `my-pc.local`); opening it under a
+  domain name needs `AUTH_TOKEN`.
 - **Set `AUTH_TOKEN` before exposing it** (`HOST=0.0.0.0`, port forwarding or a reverse proxy). The token
   protects `/api/*`; the web page has a field for it. Use HTTPS (a reverse proxy) if the token crosses a network
   you do not trust. The signed, short-lived `previewUrl` video links are the only way to reach an `/api` route
   without the token.
+- Everyone who has the token is trusted. History and limits go by client address. Behind a reverse proxy on the
+  same machine that is the address the proxy adds to `X-Forwarded-For`; visitors who come through a proxy on
+  another machine count as one client.
 - The page is served with a strict Content-Security-Policy: scripts, styles and requests are same-origin only,
   no inline scripts or styles, and the page cannot be framed (`frame-ancestors 'none'`).
 - The browser cannot pass arbitrary danser or FFmpeg arguments or file paths. Render options are checked

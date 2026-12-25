@@ -54,7 +54,7 @@ test('the proxy allowlist covers every built-in mirror host', async () => {
 
 test('parseListen needs host:port', async () => {
   const { parseListen } = await load();
-  assert.deepEqual(parseListen('100.121.52.116:8319'), { host: '100.121.52.116', port: 8319 });
+  assert.deepEqual(parseListen('100.64.0.1:8319'), { host: '100.64.0.1', port: 8319 });
   assert.deepEqual(parseListen('[fd7a::1]:8319'), { host: 'fd7a::1', port: 8319 });
   assert.throws(() => parseListen(undefined), /host:port/);
   assert.throws(() => parseListen('8319'), /host:port/);
@@ -63,7 +63,7 @@ test('parseListen needs host:port', async () => {
 test('parseProxyUrl validates MIRROR_PROXY', () => {
   assert.equal(parseProxyUrl(undefined), undefined);
   assert.equal(parseProxyUrl('  '), undefined);
-  assert.equal(parseProxyUrl('http://100.121.52.116:8319'), 'http://100.121.52.116:8319/');
+  assert.equal(parseProxyUrl('http://100.64.0.1:8319'), 'http://100.64.0.1:8319/');
   assert.equal(parseProxyUrl('https://user:pass@proxy.example:3128/'), 'https://user:pass@proxy.example:3128/');
   for (const bad of ['proxy:8319', 'socks5://127.0.0.1:1080', 'http://proxy/path', 'http://proxy:1?x=1', 'not a url']) {
     assert.throws(() => parseProxyUrl(bad), /MIRROR_PROXY/, bad);
