@@ -331,7 +331,8 @@ window.addEventListener('drop', (event) => {
   if (route === 'skins' || file.name.toLowerCase().endsWith('.osk')) { goTo('skins'); uploadSkin(file); } else { goTo('render'); upload(file); }
 });
 new ResizeObserver(() => { syncInsets(); stage.layout(); }).observe(stageBox);
-new ResizeObserver(syncInsets).observe(renderIdle);
+const wordSizes = new ResizeObserver(syncInsets);
+for (const words of [renderIdle, jobView, skinsTitle, skinStatus]) wordSizes.observe(words);
 new ResizeObserver(() => strip.layout()).observe($('#strip'));
 
 restoreOptions();
@@ -473,8 +474,9 @@ function syncInsets() {
   // A phone on its side: the picture stands beside the title instead of above it.
   const low = LOW.matches ? { ...INSETS.low, left: stageBox.clientWidth * LOW_LEFT_SHARE } : null;
   const base = low ?? (PHONE.matches ? INSETS.phone : INSETS[route] ?? INSETS.render);
-  // Long words put the settings on two rows and move the title up: the play moves up with it.
-  const words = !low && route === 'render' && !renderIdle.hidden ? stageBox.clientHeight - renderTitle.getBoundingClientRect().top + WORDS_CLEAR : 0;
+  // Long words need two lines or put the settings on two rows: the title moves up, and the play with it.
+  const heading = low ? null : [renderTitle, jobHeading, skinsTitle].find((title) => title.offsetParent !== null);
+  const words = heading ? stageBox.clientHeight - heading.getBoundingClientRect().top + WORDS_CLEAR : 0;
   const panel = [drawer, presetsDialog].find((dialog) => dialog.open) ?? (jobDetails.hidden ? null : jobDetails);
   const noticeRow = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--notice-row'));
   stage.setInsets({ left: 0, ...base, bottom: Math.max(base.bottom, words), top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 });

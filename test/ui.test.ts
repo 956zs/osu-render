@@ -321,6 +321,12 @@ test('no line of words is set tighter than its letters allow', async () => {
   for (const [, spacing] of css.matchAll(/letter-spacing: -([.\d]+)em/g)) assert.ok(Number(spacing) <= 0.035, `-${spacing}em`);
 });
 
+test('the play keeps clear of the title on every page that shows one', async () => {
+  const { script } = await page();
+  assert.match(functionBody(script, 'syncInsets'), /\[renderTitle, jobHeading, skinsTitle\]\.find\(\(title\) => title\.offsetParent !== null\)/);
+  assert.match(script, /for \(const words of \[renderIdle, jobView, skinsTitle, skinStatus\]\) wordSizes\.observe\(words\);/);
+});
+
 test('motion respects prefers-reduced-motion and focus stays visible', async () => {
   const { css } = await page();
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none !important; transition: none !important;/);
