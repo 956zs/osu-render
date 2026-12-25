@@ -229,6 +229,14 @@ test('watching an old render does not make the Render tab forget the one that is
   assert.match(functionBody(script, 'loadHistory'), /item\.id === runningId && TERMINAL_STATUSES\.includes\(item\.status\)\)\) releaseRenderTab\(\);/);
 });
 
+test('the video has a volume next to the mute button that is kept for the next one', async () => {
+  const { markup, script } = await page();
+  assert.match(startTag(section(markup, 'view-render'), 'volume'), /type="range" class="volume" id="volume" min="0" max="1"/);
+  assert.match(script, /if \(value > 0\) jobVideo\.volume = value; jobVideo\.muted = value === 0;/);
+  assert.match(script, /if \(jobVideo\.volume > 0\) storageSet\(localStorage, VOLUME_STORAGE_KEY, String\(jobVideo\.volume\)\);/);
+  assert.match(functionBody(script, 'restoreVolume'), /if \(saved > 0 && saved <= 1\) jobVideo\.volume = saved;/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);

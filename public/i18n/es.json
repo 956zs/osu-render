@@ -297,6 +297,7 @@
     "pause": "Pausar",
     "mute": "Silenciar",
     "unmute": "Activar sonido",
+    "volume": "Volumen",
     "fullscreen": "Pantalla completa",
     "position": "Posición en el video",
     "at": "{time} de {length}"

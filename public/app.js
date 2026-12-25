@@ -14,6 +14,7 @@ const ACTIVE_JOB_STORAGE_KEY = 'activeJob';
 const PRESETS_STORAGE_KEY = 'renderPresets';
 const LAST_OPTIONS_STORAGE_KEY = 'lastRenderOptions';
 const UPDATE_STORAGE_KEY = 'updateTarget';
+const VOLUME_STORAGE_KEY = 'playerVolume';
 const HEALTH_REFRESH_MS = 30_000;
 const UPDATE_REFRESH_MS = 10 * 60_000;
 const JOB_POLL_MS = 1500;
@@ -104,6 +105,7 @@ const playToggle = $('#playToggle');
 const playIcon = $('#playIcon');
 const muteToggle = $('#muteToggle');
 const muteIcon = $('#muteIcon');
+const volume = $('#volume');
 const fullscreenButton = $('#fullscreen');
 const seek = $('#seek');
 const downloadButton = $('#download');
@@ -261,6 +263,9 @@ jobVideo.addEventListener('pause', () => { if (!jobVideo.error) filmWanted = fal
 for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render' && !jobVideo.controls) toggleFilm(); });
 playToggle.addEventListener('click', toggleFilm);
 muteToggle.addEventListener('click', () => { jobVideo.muted = !jobVideo.muted; });
+// Down to nothing means muted: the button next to it brings back the volume from before.
+volume.addEventListener('input', () => { const value = Number(volume.value); if (value > 0) jobVideo.volume = value; jobVideo.muted = value === 0; });
+jobVideo.addEventListener('volumechange', () => { if (jobVideo.volume > 0) storageSet(localStorage, VOLUME_STORAGE_KEY, String(jobVideo.volume)); });
 fullscreenButton.addEventListener('click', openFullscreen);
 document.addEventListener('fullscreenchange', () => {
   const hadFocus = document.activeElement === jobVideo;
@@ -327,6 +332,7 @@ new ResizeObserver(syncInsets).observe(renderIdle);
 new ResizeObserver(() => strip.layout()).observe($('#strip'));
 
 restoreOptions();
+restoreVolume();
 renderPresets();
 setLanguage(detectLanguage());
 restoreJob();
@@ -912,6 +918,10 @@ function startFilm() {
   showFilm(true);
   jobVideo.play().catch(() => { /* renderFilm shows it is not playing */ });
 }
+function restoreVolume() {
+  const saved = Number(storageGet(localStorage, VOLUME_STORAGE_KEY));
+  if (saved > 0 && saved <= 1) jobVideo.volume = saved;
+}
 function seekFilm(seconds) {
   showFilm(true);
   jobVideo.currentTime = Math.max(0, Math.min(jobVideo.duration, seconds));
@@ -936,6 +946,7 @@ function renderFilm() {
   playToggle.setAttribute('aria-label', playing ? t('player.pause') : t('player.play'));
   muteIcon.setAttribute('href', jobVideo.muted ? '#i-muted' : '#i-sound');
   muteToggle.setAttribute('aria-label', jobVideo.muted ? t('player.unmute') : t('player.mute'));
+  volume.value = String(jobVideo.muted ? 0 : jobVideo.volume);
   progressPercent.textContent = formatClock(jobVideo.currentTime);
   progressState.textContent = duration ? formatClock(duration) : '';
   seek.value = String(share * Number(seek.max));

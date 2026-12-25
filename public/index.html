@@ -111,6 +111,7 @@
             <div class="player" id="player" hidden>
               <button type="button" id="playToggle" class="glass round" aria-label="Play"><svg class="icon" aria-hidden="true"><use id="playIcon" href="#i-play"/></svg></button>
               <button type="button" id="muteToggle" class="glass round" aria-label="Mute"><svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-sound"/></svg></button>
+              <input type="range" class="volume" id="volume" min="0" max="1" step="0.05" value="1" aria-label="Volume" data-i18n-aria-label="player.volume">
               <button type="button" id="fullscreen" class="glass round" aria-label="Full screen" data-i18n-aria-label="player.fullscreen"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button>
             </div>
             <button type="button" id="cancel" class="glass" hidden data-i18n="job.cancel">Cancel</button>

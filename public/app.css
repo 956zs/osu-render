@@ -182,7 +182,8 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bo
 .now .line span + span { margin-left: .6em; }
 .now .line span:empty { display: none; }
 .now .error { max-width: 26em; font-size: 22px; }
-.player { display: flex; gap: 12px; }
+.player { display: flex; align-items: center; gap: 12px; }
+.volume { width: 96px; }
 .song { position: relative; height: 92px; margin: 26px calc(var(--edge) * -1) -44px; }
 .song canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .seek[type="range"] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 92px; border-radius: 0; opacity: 0; }
@@ -358,6 +359,8 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 @media (hover: none) {
   .with-mouse { display: none; }
   .with-touch { display: inline; }
+  /* phones have keys for it */
+  .volume { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
