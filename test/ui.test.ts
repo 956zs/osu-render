@@ -266,6 +266,13 @@ test('skins tab lists skins and uploads .osk files', async () => {
   assert.match(script, /api\(`\/api\/skins\/\$\{encodeURIComponent\(name\)\}/);
 });
 
+test('the chosen skin is in sight when the page of the skins opens, and a wheel moves the row', async () => {
+  const { script } = await page();
+  assert.match(functionBody(script, 'showRoute'), /if \(route === 'skins'\) \{ renderSkins\(\); showChosenSkin\(\); \}/);
+  assert.match(functionBody(script, 'renderSkins'), /if \(changed\) showChosenSkin\(\);/);
+  assert.match(script, /skinList\.addEventListener\('wheel', [\s\S]*?skinList\.scrollLeft \+= event\.deltaY;[\s\S]*?\{ passive: false \}\);/);
+});
+
 test('diagnostics tab offers report actions and renderer details', async () => {
   const { markup, script } = await page();
   const card = /<section class="report" id="diagnostics"[^>]*>([\s\S]*?)<\/section>/.exec(markup)?.[1] ?? '';

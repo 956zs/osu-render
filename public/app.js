@@ -300,6 +300,13 @@ settingsSearch.addEventListener('input', filterSettings);
 presetForm.addEventListener('submit', (event) => { event.preventDefault(); savePreset(); });
 presetReset.addEventListener('click', () => { applyOptions(DEFAULT_OPTIONS); activePreset = null; renderPresets(); showPreset('presets.resetDone', {}); });
 historyRefresh.addEventListener('click', () => loadHistory());
+// A mouse wheel turns the row of skins sideways; a touchpad does that by itself.
+skinList.addEventListener('wheel', (event) => {
+  if (event.deltaX || event.ctrlKey) return;
+  const before = skinList.scrollLeft;
+  skinList.scrollLeft += event.deltaY;
+  if (skinList.scrollLeft !== before) event.preventDefault();
+}, { passive: false });
 skinFile.addEventListener('change', () => { const file = skinFile.files[0]; skinFile.value = ''; uploadSkin(file); });
 for (const button of languageButtons) {
   button.addEventListener('click', () => {
@@ -380,6 +387,7 @@ function showRoute(moveFocus) {
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
   renderBlocks(); syncInsets(); syncPicture();
+  if (route === 'skins') { renderSkins(); showChosenSkin(); }
   if (moveFocus) [...views[route].querySelectorAll('h1')].find((heading) => heading.offsetParent !== null)?.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
 }
@@ -1280,7 +1288,8 @@ function renderSkins() {
   const chosen = skinSelect.value;
   skinsTitle.textContent = skinLabel(chosen);
   const shown = [...skinList.querySelectorAll('canvas')].map((canvas) => canvas.dataset.name);
-  if (JSON.stringify(shown) !== JSON.stringify(skinNames)) {
+  const changed = JSON.stringify(shown) !== JSON.stringify(skinNames);
+  if (changed) {
     skinList.replaceChildren(...skinNames.map((name) => {
       const entry = element('li', '');
       const choose = button('', '', () => { skinSelect.value = name; optionsChanged(); renderSkins(); });
@@ -1298,6 +1307,10 @@ function renderSkins() {
     choose.lastChild.textContent = skinLabel(name);
     choose.title = skinLabel(name);
   }
+  if (changed) showChosenSkin();
+}
+function showChosenSkin() {
+  skinList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function skinLabel(name) {
   return name === 'default' ? t('settings.skin.default') : name;
@@ -1318,7 +1331,6 @@ async function uploadSkin(file) {
     skinSelect.dataset.wanted = data.name;
     await loadSkins();
     showSkin({ key: 'skins.installed', vars: { name: data.name } }, 'ok');
-    skinList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   } catch {
     showSkin({ key: 'skins.failed' }, 'error');
   } finally { skinBusy = false; skinDrop.setAttribute('aria-busy', 'false'); }
