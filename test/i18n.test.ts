@@ -157,6 +157,13 @@ test('script references only existing keys and every key is used', async () => {
   assert.deepEqual(unused, [], 'en.json has keys nothing on the page uses');
 });
 
+test('every README calls the skin cursor switch what the page calls it', async () => {
+  for (const [language, file] of [['en', 'README.md'], ['es', 'README.es.md'], ['zh-TW', 'README.zh-TW.md']]) {
+    const label = (await loadLocale(language)).get('settings.skin.cursor');
+    assert.ok((await readFile(file, 'utf8')).includes(`**${label}**`), `${file}: ${label}`);
+  }
+});
+
 test('language switcher lists exactly the shipped locales with autonyms', async () => {
   const { markup } = await pageParts();
   const group = /<div class="lang" id="language"[^>]*>([\s\S]*?)<\/div>/.exec(markup);
