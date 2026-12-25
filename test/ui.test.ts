@@ -24,6 +24,13 @@ function section(markup: string, id: string): string {
   return body;
 }
 
+function functionBody(script: string, name: string): string {
+  const body = new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{([\\s\\S]*?)\\n\\}`).exec(script)?.[1]
+    ?? new RegExp(`\\nasync function ${name}\\([^)]*\\) \\{([\\s\\S]*?)\\n\\}`).exec(script)?.[1];
+  assert.ok(body, `function ${name} is missing`);
+  return body;
+}
+
 test('render option controls map one-to-one to the allowlisted options and their defaults', async () => {
   const { markup } = await page();
   const controls = [...markup.matchAll(/<(input|select)\b([^>]*)\sdata-option="(\w+)"([^>]*)>/g)];
@@ -166,6 +173,12 @@ test('history tab lists renders with watch, download and delete actions', async 
   assert.match(script, /window\.confirm\(t\('history\.confirmDelete'\)\)/);
   assert.match(script, /iconButton\('i-play', t\('history\.preview'\)/);
   assert.match(script, /iconButton\('i-dl', t\('history\.download'\)/);
+});
+
+test('the score of the play leaves the screen with the render page', async () => {
+  const { script } = await page();
+  assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);
+  assert.match(functionBody(script, 'renderScore'), /const play = route === 'render'/);
 });
 
 test('skins tab lists skins and uploads .osk files', async () => {

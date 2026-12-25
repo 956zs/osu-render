@@ -344,7 +344,7 @@ function showRoute(moveFocus) {
   for (const tab of tabs) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
-  if (route !== 'render') { jobVideo.pause(); showDetails(false); }
+  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; }
   showFilm(route === 'render' && Boolean(jobVideoUrl) && jobVideo.currentTime > 0);
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
