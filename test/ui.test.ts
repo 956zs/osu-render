@@ -198,9 +198,11 @@ test('in full screen the browser controls get the clicks and the keys', async ()
   assert.match(css, /\.film:fullscreen \{ object-position: 50% 50%; \}/);
 });
 
-test('controls that are faded out take no taps, and the tap that wakes them presses nothing', async () => {
+test('controls that are faded out take no taps but a click of the mouse that rests on them, and the tap that wakes them presses nothing', async () => {
   const { script, css } = await page();
-  assert.match(css, /body\[data-film="running"\] :is\(\.top, \.view\.foot\) :is\([^)]*\.seek\) \{ pointer-events: none; \}/);
+  assert.match(css, /body\[data-film="running"\]:not\(\[data-pointer="mouse"\]\) :is\(\.top, \.view\.foot\) :is\([^)]*\.seek\) \{ pointer-events: none; \}/);
+  assert.equal(css.match(/data-film="running"[^{]*\{[^}]*pointer-events: none/g)?.length, 1, 'no other rule takes the mouse away');
+  assert.match(script, /if \(input\.pointerType\) document\.body\.dataset\.pointer = input\.pointerType;\n  if \(!isTapOnFilm\(input\)\) wakeFilm\(\);/);
   assert.match(functionBody(script, 'isTapOnFilm'), /dataset\.film === 'running'[\s\S]*event\.pointerType !== 'mouse'/);
   assert.match(script, /window\.addEventListener\('click', \(event\) => \{\n  if \(document\.body\.dataset\.film !== 'running' \|\| !event\.detail\) return;\n  event\.stopPropagation\(\); event\.preventDefault\(\); wakeFilm\(\);\n\}, true\);/);
 });

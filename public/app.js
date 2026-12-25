@@ -282,7 +282,12 @@ seek.addEventListener('keydown', (event) => {
   if (!step || !jobVideo.duration) return;
   event.preventDefault(); seekFilm(jobVideo.currentTime + step);
 });
-for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => { stage.touch(); if (!isTapOnFilm(input)) wakeFilm(); });
+for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => {
+  stage.touch();
+  // A mouse may press the faded control it rests on: app.css asks for this.
+  if (input.pointerType) document.body.dataset.pointer = input.pointerType;
+  if (!isTapOnFilm(input)) wakeFilm();
+});
 // A tap while only the film is on screen brings the controls back and does nothing else. A screen reader's press
 // (detail 0) names its control and goes through.
 window.addEventListener('click', (event) => {
