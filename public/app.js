@@ -171,6 +171,8 @@ let currentLanguage = FALLBACK_LANGUAGE;
 let route = null;
 let health = null;
 let tokenNeeded = false;
+// The form was opened by hand: answers that still go through must not close it.
+let changingToken = false;
 let jobShown = false;
 let jobId = null;
 // A render that is not finished keeps the Render tab while another one is watched.
@@ -239,7 +241,7 @@ function storageJson(storage, key) {
 // ---- wiring ----
 token.value = storageGet(sessionStorage, TOKEN_STORAGE_KEY) ?? '';
 tokenField.addEventListener('submit', (event) => { event.preventDefault(); useToken(); });
-tokenChange.addEventListener('click', () => { requireToken(); goTo('render'); token.select(); });
+tokenChange.addEventListener('click', () => { changingToken = true; requireToken(); goTo('render'); token.select(); });
 for (const control of optionControls) {
   control.addEventListener('input', () => { syncOutput(control); optionsChanged(); });
   control.addEventListener('change', () => { syncOutput(control); optionsChanged(); });
@@ -362,7 +364,7 @@ function showRoute(moveFocus) {
   for (const tab of tabs) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
-  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; }
+  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; changingToken = false; }
   showFilm(route === 'render' && Boolean(jobVideoUrl) && jobVideo.currentTime > 0);
   if (route === 'history') loadHistory();
   if (route === 'skins') loadSkins();
@@ -1596,19 +1598,19 @@ function api(url, options = {}) {
   if (token.value) headers.set('Authorization', `Bearer ${token.value}`);
   return fetch(url, { ...options, headers }).then((response) => {
     // The page asks for a token only when the server does.
-    if (response.status === 401) requireToken(); else if (tokenNeeded) acceptToken();
+    if (response.status === 401) requireToken(); else if (tokenNeeded && !changingToken) acceptToken();
     return response;
   });
 }
 function requireToken() {
   if (tokenNeeded) return;
   tokenNeeded = true;
-  tokenError.hidden = !token.value;
+  tokenError.hidden = changingToken || !token.value;
   renderBlocks(); renderScore(pictureOptions());
 }
 function useToken() {
   storageSet(sessionStorage, TOKEN_STORAGE_KEY, token.value || null);
-  tokenNeeded = false; historyItems = null; historyMessage = null; pictureKey = null;
+  tokenNeeded = false; changingToken = false; historyItems = null; historyMessage = null; pictureKey = null;
   skins.clear(); skins.set('default', BUILT_IN_SKIN); pictures.clear();
   renderBlocks();
   loadSkins(); loadPlugins(); loadHistory(); loadUpdate();

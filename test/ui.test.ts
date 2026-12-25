@@ -145,6 +145,14 @@ test('the token field appears only when the server asks for a token', async () =
   assert.doesNotMatch(script, /window\.prompt/);
 });
 
+test('a token form opened by hand stays until it is sent, and says nothing is wrong', async () => {
+  const { script } = await page();
+  assert.match(script, /tokenChange\.addEventListener\('click', \(\) => \{ changingToken = true; requireToken\(\);/);
+  assert.match(functionBody(script, 'api'), /else if \(tokenNeeded && !changingToken\) acceptToken\(\);/);
+  assert.match(functionBody(script, 'requireToken'), /tokenError\.hidden = changingToken \|\| !token\.value;/);
+  assert.match(functionBody(script, 'useToken'), /changingToken = false;/);
+});
+
 test('a render shows its stages, a live status, progress with the time left, and the video in place', async () => {
   const { markup, script } = await page();
   const job = section(markup, 'view-render');
