@@ -913,6 +913,8 @@ async function refreshVideoSource(wanted = filmWanted) {
   jobVideo.dataset.retried = 'true';
   if (!retried) await pollJob();
   if (id !== jobId || !jobVideoUrl || jobProblem?.key === 'job.notFound') return;
+  // Another page was opened before the answer: the new link is kept, but nothing plays behind that page.
+  if (route !== 'render') wanted = false;
   if (retried || jobOffline) {
     jobVideo.pause();
     if (wanted) { jobProblem = { key: jobOffline ? 'job.unreachable' : 'errors.INTERNAL_ERROR' }; renderJob(); }

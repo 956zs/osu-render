@@ -228,6 +228,30 @@ test('a video whose link ran out plays on, one that is gone gives the map and a 
   assert.match(functionBody(script, 'deleteHistoryFiles'), /if \(id === jobId\) pollJob\(\);/);
 });
 
+test('a new link that arrives after the page was left does not start the video there', async () => {
+  const { script } = await page();
+  const refresh = async (leaves: boolean, offline = false) => {
+    const around = {
+      jobId: 'a', jobVideoUrl: '/video?old', jobProblem: null as { key: string } | null, jobOffline: false, route: 'render', filmWanted: true, started: 0, drawn: 0,
+      jobVideo: { currentTime: 7, dataset: { retried: 'false' }, src: '', pause: () => undefined },
+      pollJob: async () => {
+        around.jobVideoUrl = '/video?new'; around.jobOffline = offline;
+        if (leaves) around.route = 'history';
+      },
+      startFilm: () => { around.started += 1; },
+      renderJob: () => { around.drawn += 1; },
+    };
+    await pageFunction<() => Promise<void>>(script, 'refreshVideoSource', around)();
+    return around;
+  };
+  const stayed = await refresh(false);
+  assert.deepEqual([stayed.started, stayed.jobVideo.src, stayed.jobVideo.currentTime], [1, '/video?new', 7]);
+  const left = await refresh(true);
+  assert.deepEqual([left.started, left.jobVideo.src], [0, '/video?new'], 'loaded for later, not played');
+  assert.equal((await refresh(false, true)).jobProblem?.key, 'job.unreachable');
+  assert.equal((await refresh(true, true)).jobProblem, null, 'nobody waits for the video any more');
+});
+
 test('a finished video that does not play never offers a new render of the replay', async () => {
   const { script } = await page();
   const fileErrors = /^const FILE_ERRORS = (\[.*\]);$/m.exec(script)?.[1]?.match(/\w+/g);
