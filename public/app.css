@@ -101,6 +101,7 @@ body[data-view="skins"] .shade { background: var(--shade-stage-tall); }
 body[data-view="history"] .stage, body[data-view="diagnostics"] .stage { display: none; }
 .film.ready { background: var(--color-bg); }
 .film { object-fit: contain; object-position: 50% 0; }
+.film:fullscreen { object-position: 50% 50%; }
 .film-shade { position: fixed; pointer-events: none; background: var(--shade-counters), var(--shade-stage); }
 
 /* top edge */

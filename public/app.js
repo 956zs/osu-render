@@ -250,11 +250,17 @@ detailsClose.addEventListener('click', () => { showDetails(false); detailsOpen.f
 jobVideo.addEventListener('error', () => refreshVideoSource(jobVideo));
 for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'loadeddata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
 jobVideo.addEventListener('play', wakeFilm);
-for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render') toggleFilm(); });
+// In full screen the browser's own controls take the clicks and the keys.
+for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render' && !jobVideo.controls) toggleFilm(); });
 playToggle.addEventListener('click', toggleFilm);
 muteToggle.addEventListener('click', () => { jobVideo.muted = !jobVideo.muted; });
 fullscreenButton.addEventListener('click', openFullscreen);
-document.addEventListener('fullscreenchange', () => { jobVideo.controls = document.fullscreenElement === jobVideo; });
+document.addEventListener('fullscreenchange', () => {
+  const hadFocus = document.activeElement === jobVideo;
+  jobVideo.controls = document.fullscreenElement === jobVideo;
+  if (jobVideo.controls) jobVideo.focus(); else if (hadFocus) fullscreenButton.focus({ preventScroll: true });
+  wakeFilm();
+});
 seek.addEventListener('input', () => { if (jobVideo.duration) seekFilm(Number(seek.value) / Number(seek.max) * jobVideo.duration); });
 seek.addEventListener('keydown', (event) => {
   const step = { ArrowLeft: -FILM_STEP_S, ArrowDown: -FILM_STEP_S, ArrowRight: FILM_STEP_S, ArrowUp: FILM_STEP_S }[event.key];
@@ -908,7 +914,7 @@ function wakeFilm() {
   clearTimeout(filmIdle);
   document.body.dataset.film = '';
   if (jobVideoUrl && !jobVideo.paused && !jobVideo.hidden) {
-    filmIdle = setTimeout(() => { if (!jobVideo.paused && jobDetails.hidden && route === 'render') document.body.dataset.film = 'running'; }, FILM_IDLE_MS);
+    filmIdle = setTimeout(() => { if (!jobVideo.paused && !jobVideo.controls && jobDetails.hidden && route === 'render') document.body.dataset.film = 'running'; }, FILM_IDLE_MS);
   }
 }
 

@@ -175,6 +175,13 @@ test('history tab lists renders with watch, download and delete actions', async 
   assert.match(script, /iconButton\('i-dl', t\('history\.download'\)/);
 });
 
+test('in full screen the browser controls get the clicks and the keys', async () => {
+  const { script, css } = await page();
+  assert.match(script, /surface\.addEventListener\('click', \(\) => \{ if \([^)]*!jobVideo\.controls\) toggleFilm\(\); \}\)/);
+  assert.match(script, /if \(jobVideo\.controls\) jobVideo\.focus\(\);/);
+  assert.match(css, /\.film:fullscreen \{ object-position: 50% 50%; \}/);
+});
+
 test('the score of the play leaves the screen with the render page', async () => {
   const { script } = await page();
   assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);
