@@ -805,7 +805,7 @@ function renderJob() {
   jobLine.hidden = missing || !jobError.hidden;
 
   cancelButton.hidden = !data || uploading || TERMINAL_STATUSES.includes(status);
-  retryButton.hidden = !(Boolean(problem || status === 'cancelled') && lastFile && !FILE_ERRORS.includes(problem?.code));
+  retryButton.hidden = !lastFile || !needsRender(status, completed, problem);
   downloadButton.hidden = !completed;
   anotherButton.hidden = uploading;
   // One white button: download, else try again, else the next replay.
@@ -816,6 +816,11 @@ function renderJob() {
   if (completed) renderFilm(); else strip.set(value / 100);
   playWanted();
   syncPicture();
+}
+/** Whether the same replay should be rendered again. A finished video that does not play is there: Play asks for it once more. */
+function needsRender(status, completed, problem) {
+  if (completed) return problem?.key === 'job.notFound' || problem?.code === 'RENDER_EXPIRED';
+  return Boolean(problem || status === 'cancelled') && !FILE_ERRORS.includes(problem?.code);
 }
 function statusText(status, data) {
   if (status === null) return '';
@@ -899,7 +904,7 @@ async function refreshVideoSource(wanted = filmWanted) {
   const [id, at, retried] = [jobId, jobVideo.currentTime, jobVideo.dataset.retried === 'true'];
   jobVideo.dataset.retried = 'true';
   if (!retried) await pollJob();
-  if (id !== jobId || !jobVideoUrl) return;
+  if (id !== jobId || !jobVideoUrl || jobProblem?.key === 'job.notFound') return;
   if (retried || jobOffline) {
     jobVideo.pause();
     if (wanted) { jobProblem = { key: jobOffline ? 'job.unreachable' : 'errors.INTERNAL_ERROR' }; renderJob(); }

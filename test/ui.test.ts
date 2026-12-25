@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { DEFAULT_RENDER_OPTIONS } from '../src/render-options.js';
 
 const ROUTES = ['render', 'history', 'skins', 'diagnostics'];
@@ -29,6 +30,13 @@ function functionBody(script: string, name: string): string {
     ?? new RegExp(`\\nasync function ${name}\\([^)]*\\) \\{([\\s\\S]*?)\\n\\}`).exec(script)?.[1];
   assert.ok(body, `function ${name} is missing`);
   return body;
+}
+
+/** A function of the page, run with stand-ins for everything it uses: it reads and sets its globals in `around`. */
+function pageFunction<T>(script: string, name: string, around: Record<string, unknown>): T {
+  const source = new RegExp(`\\n((?:async )?function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\})`).exec(script)?.[1];
+  assert.ok(source, `function ${name} is missing`);
+  return runInNewContext(`(${source})`, around) as T;
 }
 
 test('render option controls map one-to-one to the allowlisted options and their defaults', async () => {
@@ -216,6 +224,24 @@ test('a video whose link ran out plays on, one that is gone gives the map and a 
   assert.match(refresh, /if \(wanted\) \{ jobProblem = [^;]*; renderJob\(\); \}/);
   assert.match(functionBody(script, 'toggleFilm'), /jobVideo\.dataset\.retried = 'false';/);
   assert.match(functionBody(script, 'deleteHistoryFiles'), /if \(id === jobId\) pollJob\(\);/);
+});
+
+test('a finished video that does not play never offers a new render of the replay', async () => {
+  const { script } = await page();
+  const fileErrors = /^const FILE_ERRORS = (\[.*\]);$/m.exec(script)?.[1]?.match(/\w+/g);
+  const needsRender = pageFunction<(status: string | null, completed: boolean, problem: object | null) => boolean>(script, 'needsRender', { FILE_ERRORS: fileErrors });
+  for (const problem of [null, { key: 'errors.INTERNAL_ERROR' }, { key: 'job.unreachable' }, { code: 'INTERNAL_ERROR' }]) {
+    assert.equal(needsRender('completed', true, problem), false, JSON.stringify(problem));
+  }
+  assert.equal(needsRender('completed', true, { code: 'RENDER_EXPIRED' }), true, 'the video was deleted');
+  assert.equal(needsRender('completed', true, { key: 'job.notFound' }), true, 'the render was deleted');
+  assert.equal(needsRender('failed', false, { code: 'RENDER_TIMEOUT' }), true);
+  assert.equal(needsRender('cancelled', false, null), true);
+  assert.equal(needsRender(null, false, { key: 'job.uploadFailed' }), true);
+  assert.equal(needsRender('failed', false, { code: 'INVALID_REPLAY' }), false, 'the same file fails again');
+  assert.equal(needsRender('rendering', false, null), false);
+  assert.match(functionBody(script, 'renderJob'), /retryButton\.hidden = !lastFile \|\| !needsRender\(status, completed, problem\);/);
+  assert.match(functionBody(script, 'refreshVideoSource'), /if \([^\n]*jobProblem\?\.key === 'job\.notFound'\) return;/, 'its message stays');
 });
 
 test('watching an old render does not make the Render tab forget the one that is running', async () => {
