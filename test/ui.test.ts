@@ -98,19 +98,22 @@ test('one navigation links the four sections by hash routes, on the phone too', 
   assert.doesNotMatch(phone, /\.nav[^{]*\{[^}]*display: none/);
 });
 
-test('renderer problems and updates show in the header, the full status and the language in diagnostics', async () => {
+test('renderer problems, updates and the languages show in the header, the full status in diagnostics', async () => {
   const { markup } = await page();
   const header = /<header class="top">([\s\S]*?)<\/header>/.exec(markup)?.[1] ?? '';
   assert.match(startTag(header, 'rendererNotice'), /href="#\/diagnostics" hidden/);
   assert.match(startTag(header, 'updateOpen'), /aria-controls="updateBanner" hidden/);
   assert.match(startTag(header, 'updateBanner'), /role="status"/);
+  assert.match(startTag(header, 'language'), /role="group"/);
+  const languages = [...header.matchAll(/<button type="button" data-lang="([\w-]+)" lang="([\w-]+)" aria-label="([^"]+)"/g)];
+  assert.deepEqual(languages.map((match) => match[1]), ['en', 'zh-TW', 'es']);
+  for (const match of languages) assert.equal(match[1], match[2]);
   const diagnostics = section(markup, 'view-diagnostics');
   const status = startTag(diagnostics, 'rendererStatus');
   assert.match(status, /aria-live="polite"/);
   assert.match(status, /role="status"/);
   startTag(diagnostics, 'rendererLabel');
   startTag(diagnostics, 'rendererReason');
-  assert.match(startTag(diagnostics, 'language'), /role="group"/);
 });
 
 test('update panel lists the release note bullets as text under "What\'s new" next to the full notes link', async () => {

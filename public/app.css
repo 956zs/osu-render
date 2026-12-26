@@ -109,6 +109,9 @@ body[data-view="history"] .stage, body[data-view="diagnostics"] .stage { display
 .nav { display: flex; gap: 28px; }
 .nav a { padding: 6px 0; font-weight: 600; color: var(--color-second); text-decoration: none; transition: color .16s var(--ease); }
 .nav a:hover, .nav a[aria-current="page"] { color: var(--color-ink); }
+.lang { display: flex; gap: 18px; margin-left: auto; }
+.lang button { padding: 6px 0; font-weight: 600; white-space: nowrap; color: var(--color-second); transition: color .16s var(--ease); }
+.lang button:is(:hover, [aria-pressed="true"]) { color: var(--color-ink); }
 .notices { display: flex; align-items: center; gap: 20px; }
 .notices p { display: contents; }
 .problem { font-weight: 600; color: var(--color-warn); text-decoration: none; }
@@ -117,7 +120,7 @@ body[data-view="history"] .stage, body[data-view="diagnostics"] .stage { display
 .update strong:empty { display: none; }
 .update summary { cursor: pointer; }
 .update ul { display: grid; gap: 8px; padding-top: 12px; color: var(--color-second); }
-.score { position: absolute; z-index: 2; right: var(--edge); top: calc(32px + var(--notice-row)); display: grid; justify-items: end; font-weight: 600; font-size: 25px; line-height: 1.3; letter-spacing: -.02em; }
+.score { position: absolute; z-index: 2; right: var(--edge); top: calc(86px + var(--notice-row)); display: grid; justify-items: end; font-weight: 600; font-size: 25px; line-height: 1.3; letter-spacing: -.02em; }
 .score .number { font-size: 48px; line-height: 1.05; letter-spacing: -.03em; }
 
 /* views that stand at the bottom of the picture */
@@ -243,7 +246,8 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 
 /* history: every render is its own map, from edge to edge */
 .view.history { padding-top: calc(104px + var(--notice-row)); min-height: 100dvh; }
-.corner { position: absolute; z-index: 4; right: var(--edge); top: calc(34px + var(--notice-row)); }
+/* left of the languages */
+.corner { position: absolute; z-index: 4; right: calc(var(--edge) + 152px); top: 34px; }
 .view.history > .line { padding: 8px var(--edge) 24px; font-size: 22px; }
 .view.history > .line:empty { display: none; }
 .empty { display: grid; justify-items: start; gap: 28px; padding: 24vh var(--edge) 0; }
@@ -294,9 +298,6 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 .report h2 { margin: 0; color: var(--color-ink); }
 .report .actions { justify-content: flex-start; margin-top: 14px; color: var(--color-ink); }
 .report textarea { color: var(--color-ink); }
-.lang { display: flex; flex-wrap: wrap; gap: 8px 28px; }
-.lang button { padding: 6px 0; font-weight: 600; color: var(--color-second); }
-.lang button:is(:hover, [aria-pressed="true"]) { color: var(--color-ink); }
 
 @media (max-width: 1180px) {
   .view.foot .row { flex-wrap: wrap; }
@@ -304,8 +305,13 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 }
 
 @media (max-width: 1000px) {
-  /* A notice takes the room beside the navigation: what stands on the right moves under it. */
+  /* A notice gets a row of its own: what stands on the right moves under it. */
   :root:has(#rendererNotice:not([hidden]), #updateOpen:not([hidden])) { --notice-row: 46px; }
+  .top { flex-wrap: wrap; gap: 6px 28px; }
+  .notices { order: 2; flex-basis: 100%; }
+  .notices:not(:has(:is(a, button):not([hidden]))) { display: none; }
+  .corner { right: var(--edge); top: calc(82px + var(--notice-row)); }
+  .view.history { padding-top: calc(140px + var(--notice-row)); }
 }
 
 @media (max-width: 760px) {
@@ -315,7 +321,7 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
   }
   .top { top: calc(16px + env(safe-area-inset-top)); flex-wrap: wrap; gap: 6px 20px; }
   .nav { gap: 18px; font-size: 16px; }
-  .score { top: calc(64px + var(--notice-row) + env(safe-area-inset-top)); font-size: 17px; }
+  .score { top: calc(60px + 2.4 * var(--notice-row) + env(safe-area-inset-top)); font-size: 17px; }
   .score .number { font-size: 30px; }
   :root:has(#updateBanner:not([hidden])) .score { visibility: hidden; }
   .view.foot { padding: 200px var(--edge) calc(24px + env(safe-area-inset-bottom)); }
@@ -333,7 +339,9 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
   /* The video is a strip here: the drawn play would go on standing above and below it. */
   .stage[data-covered="true"] canvas { visibility: hidden; }
   .panel { padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); }
-  .corner { top: calc(58px + var(--notice-row) + env(safe-area-inset-top)); }
+  /* the languages get the second row, on the left: the score and the button of the history stand on the right of it */
+  .lang { order: 1; flex-basis: 100%; margin: 0; font-size: 16px; }
+  .corner { right: var(--edge); top: calc(54px + env(safe-area-inset-top)); }
   .view.history { padding-top: calc(118px + var(--notice-row) + env(safe-area-inset-top)); }
   .band { flex-wrap: wrap; align-content: flex-end; padding-bottom: 70px; }
   .band > canvas { height: 54px; }

@@ -55,6 +55,11 @@
     <a id="updateNotes" class="update-notes" target="_blank" rel="noopener noreferrer" hidden data-i18n="update.notes">Full release notes</a>
     <button type="button" id="updateApply" class="primary" hidden data-i18n="update.apply">Update now</button>
   </section>
+  <div class="lang" id="language" role="group" aria-label="Language" data-i18n-aria-label="header.language">
+    <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
+    <button type="button" data-lang="zh-TW" lang="zh-TW" aria-label="繁體中文" aria-pressed="false">中文</button>
+    <button type="button" data-lang="es" lang="es" aria-label="Español" aria-pressed="false">ES</button>
+  </div>
 </header>
 
 <p class="score" id="score" hidden><span class="number" id="scoreValue"></span><span id="scoreAccuracy"></span></p>
@@ -275,12 +280,6 @@
         </div>
         <p class="second" id="diagStatus" role="status" aria-live="polite"></p>
         <textarea class="field" id="diagSummary" readonly hidden aria-label="Report summary" data-i18n-aria-label="diagnostics.summaryLabel"></textarea>
-      </section>
-      <section aria-labelledby="languageTitle">
-        <h2 id="languageTitle" data-i18n="header.language">Language</h2>
-        <div class="lang" id="language" role="group" aria-label="Language" data-i18n-aria-label="header.language">
-          <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="true">English</button><button type="button" data-lang="zh-TW" lang="zh-TW" aria-label="繁體中文" aria-pressed="false">繁體中文</button><button type="button" data-lang="es" lang="es" aria-label="Español" aria-pressed="false">Español</button>
-        </div>
       </section>
       <section id="tokenSection" aria-labelledby="tokenTitle" hidden>
         <h2 id="tokenTitle" data-i18n="upload.tokenLabel">Service token</h2>
