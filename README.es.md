@@ -61,7 +61,8 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 - Opciones visuales por render: saltar la intro, volúmenes, atenuación/desenfoque/paralaje del fondo, bloom,
   escala del área de juego, tamaño/estela/efectos del cursor, colores de la skin o del mapa, elementos del HUD y
   detalles de los objetos.
-- Skins personalizados: sube un `.osk` en la pestaña **Skins** (o cópialo a `data/skins`) y elígelo en cada render.
+- Skins personalizados: sube un `.osk` en la pestaña **Skins** (o cópialo a `data/skins`) y elígelo en cada render. La pestaña
+  muestra sus círculos, slider, cursor, números y resultados, y deja jugar un patrón corto con sus propios sonidos.
 - Detección automática del codificador por GPU con una prueba real de un fotograma; si falla, usa x264.
 - Cola FIFO persistente (SQLite), un render a la vez, recuperación tras un cierre inesperado o reinicio.
 - Protección de disco: rechaza renders si queda poco espacio; videos y replays caducan a las 24 horas
@@ -183,9 +184,10 @@ se rechaza con `INVALID_OPTIONS`.
 ## Skins personalizados
 
 Suelta un archivo `.osk` en cualquier parte de la página, o abre **Skins** y elígelo con **Subir .osk**. El skin se instala
-en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra el hit circle
-de cada skin instalado; al elegir uno, tu último mapa se reproduce con él y se usa en el próximo render. La lista **Skin** de
-la primera página hace lo mismo.
+en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra cada
+skin instalado sobre su propio fondo de menú. Al elegir uno, se usa en el próximo render y aparece un patrón corto dibujado
+con él: juégalo con el ratón, o con Z y X, y oirás los sonidos del propio skin. Debajo están las partes que trae: círculos,
+slider, cursor, números, combo y resultados. La lista **Skin** de la primera página también cambia el skin.
 Activa **Usar el cursor del skin** (en **Todos los ajustes**) para usar el cursor del skin en lugar del de danser. Si subes un skin con el mismo nombre, reemplaza al anterior.
 
 También puedes agregar skins a mano: copia la carpeta del skin (la que tiene `skin.ini`) o un archivo `.osk` a
@@ -197,7 +199,7 @@ archivos) están en `config/defaults.json`, en la sección `skins`.
 ## Historial de renders y tiempo de conservación
 
 **Historial** muestra tus renders recientes en este servidor (los más nuevos primero, hasta 20), cada uno con el fondo y los
-objetos de su mapa. Elige un título para ver la dificultad, la resolución, el codificador, cuánto tardó el render y cuándo se
+objetos de su mapa. Cuando el mapa ya no está en el servidor, la entrada muestra la portada del beatmap en osu!. Elige un título para ver la dificultad, la resolución, el codificador, cuánto tardó el render y cuándo se
 borrarán sus archivos. Los videos terminados tienen los botones **Reproducir** y **Descargar**. **Borrar archivos** elimina en ese momento el video, el replay y el log;
 la entrada queda en la lista marcada como borrada. La lista solo muestra los renders subidos desde tu propia
 dirección (con el zip portable, eso es solo tu PC) y se actualiza mientras hay un render en curso.
@@ -366,7 +368,9 @@ mostraba la página.
 
 **¿Sube algo a internet?**
 No hay telemetría. El servicio solo se conecta a la API de osu! (para obtener un token y buscar el mapa por su
-checksum) y a los mirrors de beatmaps (`BEATMAP_MIRRORS` más `mirrors.fallback`) (para descargar el `.osz`). Los replays y videos se quedan en tu
+checksum) y a los mirrors de beatmaps (`BEATMAP_MIRRORS` más `mirrors.fallback`) (para descargar el `.osz`), y al servidor de portadas de osu!, `assets.ppy.sh`
+(para la portada de un mapa de tu historial que el servidor ya no tiene; solo recibe el id del beatmapset, y se desactiva con
+`{ "covers": { "enabled": false } }` en `config/local.json`). Los replays y videos se quedan en tu
 equipo y se borran a las 24 horas (`VIDEO_RETENTION_HOURS`). Los reportes de diagnóstico solo salen de tu equipo si tú los compartes, o si
 defines `REPORT_WEBHOOK_URL` (entonces se envía un reporte anonimizado a ese webhook de Discord después de cada
 render), ver [Privacidad](#privacidad).
@@ -582,7 +586,9 @@ diagnóstico, el enlace para issues, y del webhook de reportes el tiempo límite
 separación entre mensajes y el tamaño del final del log (`reportWebhook`), y la búsqueda de actualizaciones
 (`update`: activarla o no, repositorio de GitHub, intervalo, límites de tamaño de descarga y hosts de descarga
 permitidos), cuánto duran los enlaces firmados de vista previa del video (`preview.ttlSeconds`, 3600 por
-defecto), los límites de tamaño de lo que dibuja la página (`scene`), los [perfiles de velocidad](#perfiles-de-velocidad) (`speedProfiles`) y el vigilante de bloqueos
+defecto), los límites de tamaño de lo que dibuja la página (`scene`), las portadas de los mapas (`covers`: activarlas o no,
+direcciones, tiempo límite, tamaño máximo y espera antes de volver a pedirlas), el tamaño máximo de los sonidos de skin que
+reproduce la página (`skins.maxSoundBytes`), los [perfiles de velocidad](#perfiles-de-velocidad) (`speedProfiles`) y el vigilante de bloqueos
 (`render.stallTimeoutMs`, 120000 por defecto: si danser no imprime nada durante ese tiempo, el render se detiene
 con `RENDER_STALLED`). Para cambiarlos, crea `config/local.json` solo con las claves que quieras
 sobrescribir; se combina sobre los valores por defecto y git lo ignora. Ejemplo:
@@ -620,11 +626,13 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | `DELETE /api/renders/:id` | Cancela un trabajo. |
 | `GET /api/renders/:id/scene` | Los datos con los que la página dibuja un render: objetos, colores de combo y si hay fondo, `play` (puntuación, precisión, combo máximo y cursor del replay, o `null` si el replay ya no está) y `timeline` (dónde empieza el video en la canción). Error `SCENE_UNAVAILABLE` (404) si el servidor ya no tiene el mapa. |
 | `GET /api/renders/:id/background` | La imagen de fondo de ese mapa, o `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders/:id/cover/:size` | La portada del beatmapset en osu!, guardada en el servidor tras la primera petición. `:size` es `band` (ancha) o `page` (grande). `NOT_FOUND` (404) si no hay o si `covers.enabled` está desactivado. |
 | `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Tus renders recientes (solo de la misma dirección de cliente, 20 por defecto, máximo 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
 | `DELETE /api/renders/:id/files` | Borra ya el video, el replay y el log de tu propio render terminado; la entrada del historial se queda. Error `RENDER_ACTIVE` (409) si todavía está en curso. Un video borrado devuelve `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Skins instalados: `{ "skins": [{ "name" }] }`, con el `default` integrado primero. |
-| `GET /api/skins/:name` | Cómo se ve un skin instalado: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`; `elements` da cada imagen que trae el skin y su densidad (1, o 2 para `@2x`). |
+| `GET /api/skins/:name` | Cómo se ve un skin instalado: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` da cada imagen que trae el skin y su densidad (1, o 2 para `@2x`), y `sounds` los sonidos que trae. |
 | `GET /api/skins/:name/:element` | Una de esas imágenes, por ejemplo `hitcircle`. |
+| `GET /api/skins/:name/sounds/:sound` | Uno de esos sonidos: `hit`, `finish` o `break`. |
 | `POST /api/skins` | `POST /api/skins` | Subida multipart: `skin` (un `.osk`). Lo instala y devuelve `{ "name" }`, o el error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/diagnostics` | Reporte de diagnóstico (el mismo JSON que `npm run doctor`). |
 | `GET /api/update` | Estado de actualización: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, más `error` si falló la última consulta a GitHub. `notes` son hasta 12 líneas de texto de las secciones New, Fixes y Speed de las notas de la última release. Consulta GitHub como mucho cada `update.checkIntervalMs`. |

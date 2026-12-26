@@ -55,7 +55,8 @@
 - 速度設定（**最快**、**平衡**、**畫質最好**），在渲染時間與畫質之間取捨。
 - 每個任務可單獨調整畫面：跳過前奏、音量、背景暗度／模糊／視差、Bloom、遊戲區縮放、游標大小／軌跡／特效、
   Skin 或圖譜配色、HUD 元件與 hit object 細節。
-- 自訂皮膚：在「**Skin**」分頁上傳 `.osk`（或直接放進 `data/skins`），每次渲染都能選擇。
+- 自訂皮膚：在「**Skin**」分頁上傳 `.osk`（或直接放進 `data/skins`），每次渲染都能選擇。分頁會畫出皮膚的 circle、
+  slider、游標、數字與判定圖，還能用它自己的音效打一小段。
 - 自動偵測 GPU 編碼器，並實際編碼一個 frame 做自我測試；失敗時改用 x264。
 - SQLite 持久化 FIFO 佇列，一次只渲染一個任務，當機或重啟後可自動恢復。
 - 磁碟保護：剩餘空間不足時拒絕新任務；影片與 replay 24 小時後過期（`VIDEO_RETENTION_HOURS`），快取圖譜依最久未使用（LRU）清除。
@@ -161,8 +162,9 @@ Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱�
 ## 自訂皮膚
 
 把 `.osk` 檔拖到網頁的任何地方，或打開「**Skin**」用「**上傳 .osk**」選檔。皮膚會安裝到伺服器上，並用於下一次渲染；
-之後也會留在清單中。「**Skin**」頁會畫出每個已安裝皮膚的 hit circle，選一個就會用它播放你上一張圖譜，下一次渲染也用它。
-第一頁的 **Skin** 清單也一樣。在「**所有設定**」
+之後也會留在清單中。「**Skin**」頁會把每個已安裝的皮膚放在它自己的選單背景上。選一個，下一次渲染就會用它，
+同時出現一小段用它畫的練習：用滑鼠或 Z、X 就能打，聽到的是皮膚自己的打擊音效。下面是皮膚自帶的各個部分：circle、
+slider、游標、數字、combo 與判定圖。第一頁的 **Skin** 清單也能換皮膚。在「**所有設定**」
 開啟 **使用 Skin 的游標** 會改用皮膚自己的游標，而不是 danser 的。上傳同名皮膚會
 取代舊的。
 
@@ -173,7 +175,8 @@ Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱�
 
 ## 渲染歷史與保存期限
 
-「**歷史紀錄**」會列出你最近在這台伺服器上的渲染（最新的在前，最多 20 筆），每一筆都有圖譜的背景與物件。點標題可以看
+「**歷史紀錄**」會列出你最近在這台伺服器上的渲染（最新的在前，最多 20 筆），每一筆都有圖譜的背景與物件；
+圖譜已經不在伺服器上時，改放它在 osu! 上的封面。點標題可以看
 難度、解析度、編碼器、渲染花了多久，以及檔案什麼時候會被刪除。完成的影片有「**播放**」與「**下載**」按鈕。**刪除檔案** 會立刻刪除影片、replay 與日誌，
 紀錄本身會留在清單上並標示為已刪除。清單只會顯示從你自己的位址上傳的渲染（可攜版就是你這台電腦），有渲染進行時會
 自動重新整理。
@@ -307,8 +310,9 @@ doctor 會對**所有**支援的編碼器做自我測試，而不只是第一個
 ## 常見問題
 
 **它會上傳任何東西嗎？**
-沒有任何遙測。服務只會連到 osu! API（取得 token、用 checksum 查圖譜），以及圖譜 mirror（`BEATMAP_MIRRORS` 加上 `mirrors.fallback`）
-（下載 `.osz`）。replay 與影片都留在你的電腦上，24 小時後刪除（`VIDEO_RETENTION_HOURS`）。診斷報告只有在你自己分享，或設定了 `REPORT_WEBHOOK_URL`（每次渲染後會把遮蔽過的報告送到該 Discord webhook）時
+沒有任何遙測。服務只會連到 osu! API（取得 token、用 checksum 查圖譜），圖譜 mirror（`BEATMAP_MIRRORS` 加上 `mirrors.fallback`）
+（下載 `.osz`），以及 osu! 的封面伺服器 `assets.ppy.sh`（歷史紀錄裡的圖譜已經不在伺服器上時，用來取得封面；只會送出
+beatmapset id，在 `config/local.json` 寫 `{ "covers": { "enabled": false } }` 就會關掉）。replay 與影片都留在你的電腦上，24 小時後刪除（`VIDEO_RETENTION_HOURS`）。診斷報告只有在你自己分享，或設定了 `REPORT_WEBHOOK_URL`（每次渲染後會把遮蔽過的報告送到該 Discord webhook）時
 才會離開電腦，見[隱私](#隱私)。
 
 **可以把它設成 Windows 服務嗎？**
@@ -499,7 +503,7 @@ journalctl --user -u osu-render.service -f
 印出 `No beatmap specified, closing...` 後結束。
 
 不屬於機密的可調參數放在 [`config/defaults.json`](config/defaults.json)：各平台的編碼器自動順序、自我測試的尺寸與
-逾時、診斷報告大小、issue 連結，回報 webhook 的逾時、429 重試上限、訊息間隔與日誌結尾大小（`reportWebhook`），以及更新檢查（`update`：開關、GitHub repo、檢查間隔、下載大小上限與允許的下載主機），影片預覽簽章連結的有效時間（`preview.ttlSeconds`，預設 3600 秒）、網頁作圖資料的大小上限（`scene`）、[速度設定](#速度設定)（`speedProfiles`），以及卡住偵測（`render.stallTimeoutMs`，預設 120000：danser 這麼久完全沒有輸出時，渲染會以 `RENDER_STALLED` 中止）。要修改時，建立只含要覆寫鍵值的 `config/local.json`；它會合併到預設值之上，且被 git
+逾時、診斷報告大小、issue 連結，回報 webhook 的逾時、429 重試上限、訊息間隔與日誌結尾大小（`reportWebhook`），以及更新檢查（`update`：開關、GitHub repo、檢查間隔、下載大小上限與允許的下載主機），影片預覽簽章連結的有效時間（`preview.ttlSeconds`，預設 3600 秒）、網頁作圖資料的大小上限（`scene`）、圖譜封面（`covers`：開關、網址、逾時、大小上限與失敗後多久再試）、網頁播放的皮膚音效大小上限（`skins.maxSoundBytes`）、[速度設定](#速度設定)（`speedProfiles`），以及卡住偵測（`render.stallTimeoutMs`，預設 120000：danser 這麼久完全沒有輸出時，渲染會以 `RENDER_STALLED` 中止）。要修改時，建立只含要覆寫鍵值的 `config/local.json`；它會合併到預設值之上，且被 git
 忽略。範例：
 
 ```json
@@ -533,11 +537,13 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `DELETE /api/renders/:id` | 取消任務。 |
 | `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
 | `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |
+| `GET /api/renders/:id/cover/:size` | osu! 上該 beatmapset 的封面，第一次取得後會留在伺服器上。`:size` 是 `band`（寬版）或 `page`（大圖）。沒有封面或 `covers.enabled` 關閉時回傳 `NOT_FOUND`（404）。 |
 | `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | 你最近的渲染（只限同一個用戶端位址，預設 20、最多 100）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`。 |
 | `DELETE /api/renders/:id/files` | 立刻刪除你自己已結束渲染的影片、replay 與日誌，歷史紀錄會保留。還在執行時回傳錯誤 `RENDER_ACTIVE`（409）。已刪除的影片回傳 `RENDER_EXPIRED`（410）。 |
 | `GET /api/skins` | 已安裝的皮膚：`{ "skins": [{ "name" }] }`，內建的 `default` 排第一。 |
-| `GET /api/skins/:name` | 已安裝皮膚的樣子：`{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`；`elements` 列出皮膚自帶的圖片與密度（1，`@2x` 為 2）。 |
+| `GET /api/skins/:name` | 已安裝皮膚的樣子：`{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`；`elements` 列出皮膚自帶的圖片與密度（1，`@2x` 為 2），`sounds` 列出皮膚自帶的音效。 |
 | `GET /api/skins/:name/:element` | 其中一張圖片，例如 `hitcircle`。 |
+| `GET /api/skins/:name/sounds/:sound` | 其中一個音效：`hit`、`finish` 或 `break`。 |
 | `POST /api/skins` | `POST /api/skins` | multipart 上傳：`skin`（`.osk` 檔）。安裝後回傳 `{ "name" }`，或錯誤 `SKIN_INVALID`（422）／`SKIN_TOO_LARGE`（413）。 |
 | `GET /api/diagnostics` | 診斷報告（與 `npm run doctor` 相同的 JSON）。 |
 | `GET /api/update` | 更新狀態：`{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`，上次查詢 GitHub 失敗時另有 `error`。`notes` 是最新 release notes 中 New、Fixes、Speed 段落的純文字項目（最多 12 條）。最多每 `update.checkIntervalMs` 查詢 GitHub 一次。 |

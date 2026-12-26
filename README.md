@@ -58,7 +58,8 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 - Speed profiles (**Fastest**, **Balanced**, **Best picture**) that trade render time for image quality.
 - Per-render visual options: skip intro, volumes, background dim/blur/parallax, bloom, playfield scale,
   cursor size/trail/effects, skin or beatmap colours, HUD elements and hit object details.
-- Custom skins: upload an `.osk` on the **Skins** tab (or drop it into `data/skins`) and pick it per render.
+- Custom skins: upload an `.osk` on the **Skins** tab (or drop it into `data/skins`) and pick it per render. The tab shows
+  the skin's circles, slider, cursor, digits and hit results, and lets you play a short pattern with its own sounds.
 - GPU encoder auto-detection with a real one-frame self-test, x264 fallback.
 - Persistent FIFO queue (SQLite), one render at a time, recovery after a crash or restart.
 - Disk guard: renders are refused when free space is low; old videos and replays expire after 24 hours
@@ -174,9 +175,11 @@ render option is `speedProfile` (`fast`, `balanced` or `quality`); any other val
 ## Custom skins
 
 Drop an `.osk` file anywhere on the page, or open **Skins** and choose one with **Upload .osk**. The skin is installed on
-the server and selected for your next render; it stays in the list for later renders. **Skins** shows the hit circle of
-every installed skin; choosing one plays your last map with it and uses it for the next render. The **Skin** list on the
-first page does the same. Turn on
+the server and selected for your next render; it stays in the list for later renders. **Skins** shows every
+installed skin on its own menu background. Choosing one uses it for the next render and opens a short pattern drawn with
+it: play it with the mouse, or with Z and X, and you hear the skin's own hit sounds. Below it are the parts the skin
+brings: circles, slider, cursor, digits, combo and hit results. The **Skin** list on the first page changes the skin too.
+Turn on
 **Use the skin's cursor** (under **All settings**) to draw the skin's cursor instead of danser's. Uploading a skin with the same name
 replaces the old one.
 
@@ -188,7 +191,7 @@ skin. Limits (200 MiB per `.osk`, size once unpacked, file count) are in `config
 ## Render history and retention
 
 The **History** page lists your recent renders on this server (newest first, up to 20), each with the background and the
-objects of its map. Choose a title for the difficulty, resolution, encoder, how long the render took and when its files
+objects of its map. Once the map is gone from the server, the entry shows the beatmap's cover from osu! instead. Choose a title for the difficulty, resolution, encoder, how long the render took and when its files
 will be deleted. Finished videos have **Play** and **Download** buttons. **Delete files** removes the video, replay and log right away; the entry stays in the list
 marked as deleted. The list only shows renders uploaded from your own address (on the portable zip that is just
 your PC) and refreshes while a render is running.
@@ -349,7 +352,9 @@ when, and what the page showed.
 
 **Does it upload anything?**
 No telemetry. The service only talks to the osu! API (to get a token and look up the beatmap by its checksum)
-and to the beatmap mirrors (`BEATMAP_MIRRORS` plus `mirrors.fallback`) (to download the `.osz`). Replays and videos stay on your
+and to the beatmap mirrors (`BEATMAP_MIRRORS` plus `mirrors.fallback`) (to download the `.osz`), and to osu!'s cover server `assets.ppy.sh`
+(for the cover of a beatmap in your history that the server no longer has; it only receives the beatmapset id, and
+`{ "covers": { "enabled": false } }` in `config/local.json` turns this off). Replays and videos stay on your
 machine and are deleted after 24 hours (`VIDEO_RETENTION_HOURS`). Diagnostics reports are only shared if you share them, or if you set
 `REPORT_WEBHOOK_URL` (then a redacted report goes to that Discord webhook after each render), see
 [Privacy](#privacy).
@@ -557,7 +562,8 @@ Tunables that are not secrets live in [`config/defaults.json`](config/defaults.j
 per platform, self-test size and timeout, diagnostics sizes, the issue link, and the report webhook's
 timeout, 429 retry cap, spacing between messages and log tail sizes (`reportWebhook`), and the update checks
 (`update`: on/off, GitHub repository, check interval, download size limits and allowed download hosts), how
-long signed video preview links stay valid (`preview.ttlSeconds`, default 3600), size limits of what the page draws from (`scene`), the
+long signed video preview links stay valid (`preview.ttlSeconds`, default 3600), size limits of what the page draws from (`scene`), beatmap covers (`covers`: on/off, addresses, timeout, size limit and
+how long to wait before asking again), the largest skin sound the page plays (`skins.maxSoundBytes`), the
 [speed profiles](#speed-profiles) (`speedProfiles`) and the stall watchdog (`render.stallTimeoutMs`, default
 120000: a render whose danser prints nothing for that long is stopped with `RENDER_STALLED`). To change them, create
 `config/local.json` with only the keys you want to override; it is merged over the defaults and ignored by
@@ -596,11 +602,13 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `DELETE /api/renders/:id` | Cancel a job. |
 | `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
 | `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders/:id/cover/:size` | The beatmapset's cover from osu!, kept on the server after the first request. `:size` is `band` (wide) or `page` (large). `NOT_FOUND` (404) when there is none or `covers.enabled` is off. |
 | `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Your recent renders (same client address only, default 20, max 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
 | `DELETE /api/renders/:id/files` | Deletes the video, replay and log of your own finished render now; the history entry stays. Error `RENDER_ACTIVE` (409) while it is still running. A deleted video returns `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Installed skins: `{ "skins": [{ "name" }] }`, built-in `default` first. |
-| `GET /api/skins/:name` | What an installed skin looks like: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "elements" }`; `elements` maps each picture the skin brings to its density (1, or 2 for `@2x`). |
+| `GET /api/skins/:name` | What an installed skin looks like: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` maps each picture the skin brings to its density (1, or 2 for `@2x`), `sounds` lists the sounds it brings. |
 | `GET /api/skins/:name/:element` | One of those pictures, for example `hitcircle`. |
+| `GET /api/skins/:name/sounds/:sound` | One of those sounds: `hit`, `finish` or `break`. |
 | `POST /api/skins` | `POST /api/skins` | Multipart upload: `skin` (an `.osk`). Installs it and returns `{ "name" }`, or error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/update` | Update status: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, plus `error` when the last GitHub check failed. `notes` is up to 12 plain-text lines from the New, Fixes and Speed sections of the latest release notes. GitHub is asked at most every `update.checkIntervalMs`. |
 | `POST /api/update/apply` | Portable zip started by `start.bat` only: downloads, verifies and stages the newest release, answers `{ "applying": true, "version" }`, then restarts through `start.bat` to install it. Errors: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, a render is unfinished or an update is running), `UPDATE_FAILED` (502, nothing was changed). |
