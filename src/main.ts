@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { ensureDirectories, getPaths, limits, settings } from './config.js';
 import { RenderDatabase } from './database.js';
 import { BeatmapResolver } from './beatmap-resolver.js';
@@ -9,6 +10,7 @@ import { DanserRenderer } from './renderer.js';
 import { StorageManager } from './storage.js';
 import { RenderQueue } from './queue.js';
 import { createHttpServer } from './http.js';
+import { CoverStore } from './covers.js';
 import { startCleanupScheduler } from './cleanup.js';
 import { log } from './logger.js';
 import { encoderKind, type EncoderSetting } from './encoders.js';
@@ -114,7 +116,8 @@ const updater = new Updater({
   },
 });
 const app = await createHttpServer({ database, queue, storage, preflight, preflightState, paths, reporter, updater, localSongs, plugins,
-  scene: { findBeatmapFile, danserSettingsPath: paths.danserSettings } });
+  scene: { findBeatmapFile, danserSettingsPath: paths.danserSettings },
+  covers: new CoverStore(path.join(paths.data, 'covers'), appConfig.covers) });
 const cleanupTimer = startCleanupScheduler(database, paths, async () => {
   await storage.cleanupTemp();
   await storage.evictBeatmaps();

@@ -65,3 +65,6 @@ export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 
     header, osuString(CHECKSUM), osuString('player'), osuString('fedcba9876543210fedcba9876543210'), fixed, Buffer.from([0]), ticks, length, input,
   ]);
 }
+
+/** An empty WAV file. */
+export const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.from([36, 0, 0, 0]), Buffer.from('WAVEfmt '), Buffer.alloc(28)]);

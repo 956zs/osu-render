@@ -22,9 +22,11 @@ import type { Updater } from './updater.js';
 import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
+import { COVER_SIZES, type CoverStore } from './covers.js';
 import { readRenderBackground, readRenderScene, type SceneSources } from './render-scene.js';
 import { readImage, type ImageFile } from './image-file.js';
-import { readSkinPreview, skinElementFile } from './skin-preview.js';
+import { readSkinPreview, readSkinSound, skinElementFile } from './skin-preview.js';
+import type { SoundFile } from './sound-file.js';
 import { isLocalHost, isOwnRequest } from './request-guard.js';
 import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename, skinTooLarge, skinUploadPath, syncSkins } from './skins.js';
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
@@ -42,6 +44,9 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/scene.js': ['scene.js', 'text/javascript; charset=utf-8'],
+  '/practice.js': ['practice.js', 'text/javascript; charset=utf-8'],
+  '/skin-parts.js': ['skin-parts.js', 'text/javascript; charset=utf-8'],
+  '/skin-sounds.js': ['skin-sounds.js', 'text/javascript; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
   '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
   '/mona-sans.woff2': ['mona-sans.woff2', 'font/woff2'],
@@ -69,6 +74,8 @@ export interface HttpDependencies {
   plugins?: Pick<PluginHost, 'list' | 'refresh' | 'normalize'>;
   /** Where the maps on disk are, for GET /api/renders/:id/scene and /background. Without it both answer 404. */
   scene?: SceneSources;
+  /** Covers of maps that are gone, for GET /api/renders/:id/cover/:size. Without it the route answers 404. */
+  covers?: Pick<CoverStore, 'get'>;
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
@@ -155,7 +162,8 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.post('/api/skins', async (request) => uploadSkin(request, dependencies));
   app.get('/api/skins/:name', async (request, reply) => reply.header('Cache-Control', 'no-store')
     .send(await readSkinPreview(await skinDirectory(request, dependencies))));
-  app.get('/api/skins/:name/:element', async (request, reply) => sendImage(reply, await skinPicture(request, dependencies), 'no-cache'));
+  app.get('/api/skins/:name/sounds/:sound', async (request, reply) => sendFile(reply, await skinSound(request, dependencies), 'no-cache'));
+  app.get('/api/skins/:name/:element', async (request, reply) => sendFile(reply, await skinPicture(request, dependencies), 'no-cache'));
   if (updater) {
     app.get('/api/update', async (_request, reply) => reply.header('Cache-Control', 'no-store').send(await updater.checkLatest()));
     // The restart runs from onResponse so the browser gets the answer before the server goes away.
@@ -167,8 +175,9 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/renders/:id', async (request, reply) => getRender(request, reply, deps));
   app.get('/api/renders/:id/scene', async (request, reply) => reply.header('Cache-Control', 'no-store')
     .send(await readRenderScene(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene)));
-  app.get('/api/renders/:id/background', async (request, reply) => sendImage(reply,
+  app.get('/api/renders/:id/background', async (request, reply) => sendFile(reply,
     await readRenderBackground(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene), 'private, max-age=86400'));
+  app.get('/api/renders/:id/cover/:size', async (request, reply) => sendFile(reply, await renderCover(request, dependencies), 'private, max-age=86400'));
   app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
@@ -259,10 +268,24 @@ async function skinPicture(request: FastifyRequest, dependencies: HttpDependenci
   return image;
 }
 
-/** Pictures come out of downloaded archives: fixed type, never sniffed, never run as a page. */
-function sendImage(reply: FastifyReply, image: ImageFile, cacheControl: string): FastifyReply {
-  return reply.type(image.type).header('Cache-Control', cacheControl).header('X-Content-Type-Options', 'nosniff')
-    .header('Content-Security-Policy', "default-src 'none'; sandbox").send(image.body);
+async function skinSound(request: FastifyRequest, dependencies: HttpDependencies): Promise<SoundFile> {
+  const directory = await skinDirectory(request, dependencies);
+  const sound = await readSkinSound(directory, (request.params as { sound?: string }).sound ?? '', appConfig.skins.maxSoundBytes);
+  if (!sound) throw new AppError('NOT_FOUND', 'The skin has no such sound.', 404);
+  return sound;
+}
+
+async function renderCover(request: FastifyRequest, dependencies: HttpDependencies): Promise<ImageFile> {
+  const size = COVER_SIZES.find((known) => known === (request.params as { size?: string }).size);
+  const cover = size ? await dependencies.covers?.get(renderOf(request, dependencies).beatmapset_id, size) : null;
+  if (!cover) throw new AppError('NOT_FOUND', 'There is no cover for this map.', 404);
+  return cover;
+}
+
+/** Pictures and sounds come out of downloads: fixed type, never sniffed, never run as a page. */
+function sendFile(reply: FastifyReply, file: { type: string; body: Buffer }, cacheControl: string): FastifyReply {
+  return reply.type(file.type).header('Cache-Control', cacheControl).header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "default-src 'none'; sandbox").send(file.body);
 }
 
 function renderOf(request: FastifyRequest, dependencies: HttpDependencies): RenderRow {
