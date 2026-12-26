@@ -174,6 +174,8 @@ render option is `speedProfile` (`fast`, `balanced` or `quality`); any other val
 
 ## Custom skins
 
+<img src="docs/screenshot-skins.png" alt="The Skins page: a pattern played with the chosen skin, its combo and hit results, and the installed skins below" width="600">
+
 Drop an `.osk` file anywhere on the page, or open **Skins** and choose one with **Upload .osk**. The skin is installed on
 the server and selected for your next render; it stays in the list for later renders. **Skins** shows every
 installed skin on its own menu background. Choosing one uses it for the next render and opens a short pattern drawn with

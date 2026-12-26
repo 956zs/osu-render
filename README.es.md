@@ -183,6 +183,8 @@ se rechaza con `INVALID_OPTIONS`.
 
 ## Skins personalizados
 
+<img src="docs/screenshot-skins.png" alt="La página Skins: un patrón jugado con el skin elegido, su combo y sus resultados, y los skins instalados debajo" width="600">
+
 Suelta un archivo `.osk` en cualquier parte de la página, o abre **Skins** y elígelo con **Subir .osk**. El skin se instala
 en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra cada
 skin instalado sobre su propio fondo de menú. Al elegir uno, se usa en el próximo render y aparece un patrón corto dibujado
