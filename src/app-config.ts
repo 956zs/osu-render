@@ -31,7 +31,7 @@ export interface AppConfig {
     minIntervalMs: number;
     autoLogTailBytes: { failed: number; completed: number };
   };
-  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number };
+  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number; maxSoundBytes: number };
   update: {
     enabled: boolean;
     checkOnStartup: boolean;
@@ -56,6 +56,8 @@ export interface AppConfig {
   preview: { ttlSeconds: number };
   /** Limits of what the page draws from: .osu file, objects of one map, unpacked replay input, background and skin pictures. */
   scene: { maxOsuBytes: number; maxObjects: number; maxReplayInputBytes: number; maxImageBytes: number };
+  /** Pictures of maps that are no longer on this disk, from osu!'s cover service (`{id}` = beatmapset id). */
+  covers: { enabled: boolean; urls: { band: string; page: string }; timeoutMs: number; maxBytes: number; retryAfterMs: number };
   /** Plugins: time limits of a video stage and of an available() check, and how long availability is cached. */
   plugins: { stageTimeoutMs: number; availableTimeoutMs: number; availabilityTtlMs: number };
   i18n: { languages: readonly string[]; fallback: string };
@@ -77,6 +79,7 @@ type Json = Record<string, unknown>;
 export const APP_ROOT = findAppRoot(path.dirname(fileURLToPath(import.meta.url)));
 export const DEFAULTS_FILE = path.join(APP_ROOT, 'config', 'defaults.json');
 export const LOCAL_CONFIG_FILE = path.join(APP_ROOT, 'config', 'local.json');
+const COVER_URL = /^https:\/\/\S*\{id\}\S*$/;
 
 export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CONFIG_FILE): DeepReadonly<AppConfig> {
   const defaults = readJson(defaultsFile);
@@ -85,7 +88,7 @@ export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CO
 }
 
 export function validateAppConfig(value: unknown): AppConfig {
-  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'plugins', 'i18n']);
+  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
   const encoders = object(root.encoders, 'encoders', ['autoOrder', 'selfTest']);
   const autoOrder = object(encoders.autoOrder, 'encoders.autoOrder');
   if (!('default' in autoOrder)) throw configError('encoders.autoOrder.default', 'is required');
@@ -99,7 +102,7 @@ export function validateAppConfig(value: unknown): AppConfig {
   const reportWebhook = object(root.reportWebhook, 'reportWebhook',
     ['username', 'timeoutMs', 'retryAfterCapMs', 'minIntervalMs', 'autoLogTailBytes']);
   const autoLogTail = object(reportWebhook.autoLogTailBytes, 'reportWebhook.autoLogTailBytes', ['failed', 'completed']);
-  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength']);
+  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength', 'maxSoundBytes']);
   const update = object(root.update, 'update', ['enabled', 'checkOnStartup', 'repo', 'checkIntervalMs', 'apiTimeoutMs',
     'downloadTimeoutMs', 'maxDownloadBytes', 'maxExtractedBytes', 'maxEntries', 'downloadHosts',
     'notesMaxChars', 'notesMaxItems', 'notesItemChars']);
@@ -108,6 +111,8 @@ export function validateAppConfig(value: unknown): AppConfig {
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
   const preview = object(root.preview, 'preview', ['ttlSeconds']);
   const scene = object(root.scene, 'scene', ['maxOsuBytes', 'maxObjects', 'maxReplayInputBytes', 'maxImageBytes']);
+  const covers = object(root.covers, 'covers', ['enabled', 'urls', 'timeoutMs', 'maxBytes', 'retryAfterMs']);
+  const coverUrls = object(covers.urls, 'covers.urls', ['band', 'page']);
   const plugins = object(root.plugins, 'plugins', ['stageTimeoutMs', 'availableTimeoutMs', 'availabilityTtlMs']);
   const i18n = object(root.i18n, 'i18n', ['languages', 'fallback']);
   const languages = stringArray(i18n.languages, 'i18n.languages', /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
@@ -157,6 +162,7 @@ export function validateAppConfig(value: unknown): AppConfig {
       maxExtractedBytes: integer(skins.maxExtractedBytes, 'skins.maxExtractedBytes', 1),
       maxEntries: integer(skins.maxEntries, 'skins.maxEntries', 1),
       maxNameLength: integer(skins.maxNameLength, 'skins.maxNameLength', 1),
+      maxSoundBytes: integer(skins.maxSoundBytes, 'skins.maxSoundBytes', 1),
     },
     update: {
       enabled: boolean(update.enabled, 'update.enabled'),
@@ -195,6 +201,13 @@ export function validateAppConfig(value: unknown): AppConfig {
       maxObjects: integer(scene.maxObjects, 'scene.maxObjects', 1),
       maxReplayInputBytes: integer(scene.maxReplayInputBytes, 'scene.maxReplayInputBytes', 1),
       maxImageBytes: integer(scene.maxImageBytes, 'scene.maxImageBytes', 1),
+    },
+    covers: {
+      enabled: boolean(covers.enabled, 'covers.enabled'),
+      urls: { band: string(coverUrls.band, 'covers.urls.band', COVER_URL), page: string(coverUrls.page, 'covers.urls.page', COVER_URL) },
+      timeoutMs: integer(covers.timeoutMs, 'covers.timeoutMs', 100),
+      maxBytes: integer(covers.maxBytes, 'covers.maxBytes', 1),
+      retryAfterMs: integer(covers.retryAfterMs, 'covers.retryAfterMs', 0),
     },
     plugins: {
       stageTimeoutMs: integer(plugins.stageTimeoutMs, 'plugins.stageTimeoutMs', 1000),

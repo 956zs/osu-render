@@ -54,7 +54,7 @@
     "minIntervalMs": 1000,
     "autoLogTailBytes": { "failed": 4096, "completed": 1024 }
   },
-  "skins": { "maxOskBytes": 209715200, "maxExtractedBytes": 1073741824, "maxEntries": 10000, "maxNameLength": 100 },
+  "skins": { "maxOskBytes": 209715200, "maxExtractedBytes": 1073741824, "maxEntries": 10000, "maxNameLength": 100, "maxSoundBytes": 4194304 },
   "update": {
     "enabled": true,
     "checkOnStartup": true,
@@ -86,6 +86,7 @@
   },
   "preview": { "ttlSeconds": 3600 },
   "scene": { "maxOsuBytes": 16777216, "maxObjects": 20000, "maxReplayInputBytes": 33554432, "maxImageBytes": 33554432 },
+  "covers": { "enabled": true, "urls": { "band": "https://assets.ppy.sh/beatmaps/{id}/covers/cover@2x.jpg", "page": "https://assets.ppy.sh/beatmaps/{id}/covers/fullsize.jpg" }, "timeoutMs": 8000, "maxBytes": 8388608, "retryAfterMs": 3600000 },
   "plugins": { "stageTimeoutMs": 1800000, "availableTimeoutMs": 10000, "availabilityTtlMs": 60000 },
   "i18n": { "languages": ["en", "zh-TW", "es"], "fallback": "en" }
 }
