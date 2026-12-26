@@ -243,7 +243,17 @@
     "uploading": "Subiendo e instalando el skin…",
     "installed": "\"{name}\" instalado. Se usará en tu próximo render.",
     "failed": "No se pudo subir el skin. Revisa tu conexión e inténtalo de nuevo.",
-    "upload": "Subir .osk"
+    "upload": "Subir .osk",
+    "play": "Haz clic en los círculos para jugar. También con Z y X.",
+    "playTouch": "Toca los círculos y juega.",
+    "parts": {
+      "circles": "Círculos",
+      "slider": "Slider",
+      "cursor": "Cursor",
+      "numbers": "Números",
+      "results": "Resultados",
+      "combo": "Combo"
+    }
   },
   "diagnostics": {
     "title": "Diagnóstico",

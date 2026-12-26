@@ -39,11 +39,16 @@
   /* Follows the words, not the band: a title of two lines gets the same ground as one of one line. */
   --shade-band: linear-gradient(to bottom, rgb(0 0 0 / 0) 0, rgb(0 0 0 / .1) 28px, rgb(0 0 0 / .26) 58px, rgb(0 0 0 / .46) 88px, rgb(0 0 0 / .68) 128px, rgb(0 0 0 / .8) 164px, rgb(0 0 0 / .94) 226px);
 
+  /* under the name of a skin, on its picture */
+  --shade-name: linear-gradient(to top, rgb(0 0 0 / .82) 0, rgb(0 0 0 / .6) 40%, rgb(0 0 0 / 0) 100%);
+
   --font: "Mona Sans", "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei UI", sans-serif;
   --size-title: 54px;
   --size-number: 33px;
   --size-text: 17px;
   --edge: 56px;
+  --tile: 320px;
+  --part: 480px;
   --panel: 480px;
   --band: 284px;
   --notice-row: 0px;
@@ -61,7 +66,7 @@ button { padding: 0; border: 0; background: none; cursor: pointer; text-align: i
 a { color: inherit; }
 h2 { font-size: var(--size-text); font-weight: 600; line-height: 1.4; }
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; }
-:focus:not(:focus-visible) { outline: 0; }
+:focus:not(:focus-visible), h1:focus-visible { outline: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon-sprite { position: absolute; width: 0; height: 0; }
 .icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -98,7 +103,9 @@ textarea.field { min-height: 220px; border-radius: 20px; resize: vertical; }
 .stage[data-shown="true"] canvas { opacity: 1; }
 .shade { position: absolute; inset: 0; background: var(--shade-stage); }
 body[data-view="skins"] .shade { background: var(--shade-stage-tall); }
-body[data-view="history"] .stage, body[data-view="diagnostics"] .stage { display: none; }
+/* More lies below: the play leaves with the page. */
+body:is([data-view="skins"], [data-view="diagnostics"]) .stage { position: absolute; height: 100dvh; }
+body[data-view="history"] .stage { display: none; }
 .film.ready { background: var(--color-bg); }
 .film { object-fit: contain; object-position: 50% 0; }
 .film:fullscreen { object-position: 50% 50%; }
@@ -257,7 +264,9 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 .band > canvas, .band > img { position: absolute; left: 0; width: 100%; }
 .band > img { inset: 0; height: 100%; object-fit: cover; object-position: 50% 42%; opacity: 0; transition: opacity .4s var(--ease); }
 .band > img.shown { opacity: 1; }
-.band[data-gone="true"] > img.shown { opacity: .4; }
+.band[data-gone="true"][data-picture="map"] > img.shown { opacity: .4; }
+.band[data-picture="cover"] > canvas { display: none; }
+.band[data-picture="cover"] { padding-bottom: 28px; }
 .band > canvas { z-index: 2; bottom: 0; height: 66px; }
 .band > div { position: relative; z-index: 3; min-width: 0; }
 .band > div:not(.hact) { z-index: 1; }
@@ -272,32 +281,42 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 .band .hact { display: flex; align-items: center; gap: 12px; flex: none; }
 .end { padding: 28px var(--edge) 44px; }
 
-/* skins: the chosen one plays the map above, all of them wait below */
-.skins { display: flex; gap: 12px; margin: 18px calc(var(--edge) * -1) -44px; padding: 6px var(--edge) 40px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--color-rest) var(--color-none); }
-.skins button { display: grid; justify-items: center; gap: 4px; width: 148px; padding: 4px 4px 8px; border-radius: 20px; color: var(--color-second); }
+/* skins: the chosen one plays above, all of them wait below on the picture of their main menu */
+.skins { display: flex; gap: 3px; margin: 28px calc(var(--edge) * -1) -44px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--color-rest) var(--color-none); }
+.skins li { flex: 1 0 var(--tile); max-width: calc(var(--tile) * 1.5); }
+.skins button { position: relative; display: block; width: 100%; background: var(--color-bg); color: var(--color-second); }
 .skins button:hover, .skins button[aria-pressed="true"] { color: var(--color-ink); }
-.skins canvas { width: 116px; height: 116px; opacity: .62; transition: opacity .16s var(--ease); }
+.skins canvas { display: block; width: 100%; height: calc(var(--tile) * .56); opacity: .5; transition: opacity .16s var(--ease); }
 .skins button:is(:hover, [aria-pressed="true"]) canvas { opacity: 1; }
-.skins span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skins button::after { content: ""; position: absolute; inset: auto 0 0; height: 4px; }
+.skins button[aria-pressed="true"]::after { background: var(--color-ink); }
+.skins button:focus-visible { outline-offset: -4px; }
+.skins span { position: absolute; left: 0; right: 0; bottom: 0; padding: 34px 20px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; background: var(--shade-name); }
+#skinsTitle + .second { margin-top: 8px; }
+body[data-playing="true"] { cursor: none; }
+/* every part of the chosen skin, one kind in a row */
+.parts { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--part)), 1fr)); gap: 72px 56px; padding: 88px var(--edge) 104px; background: var(--color-bg); }
+.parts dt { font-weight: 600; }
+.parts dd { display: flex; align-items: center; gap: 6px; min-height: 240px; }
+.parts canvas { flex: 0 1 auto; min-width: 0; }
 #skinStatus:not(:empty) { margin-top: 10px; }
 #skinDrop[aria-busy="true"] { opacity: .5; }
 
-/* diagnostics: no picture, large type on black */
-.view.plain { padding: 150px var(--edge) 80px; display: grid; gap: 56px; max-width: 1180px; }
-.view.plain h2 { margin-bottom: 10px; }
-.status .second { margin-top: 10px; }
-.status[data-state="bad"] .title { color: var(--color-warn); }
-.figures { display: flex; flex-wrap: wrap; gap: 24px 52px; }
+/* diagnostics: how it runs, on the same picture; what the report holds stands below it */
+.status .second:not(:empty) { margin-top: 10px; }
+.status[data-state="bad"] .title { max-width: none; color: var(--color-warn); }
+.status + .row { margin-top: 22px; }
+.figures { display: flex; flex-wrap: wrap; gap: 14px 40px; }
 .figures dt { color: var(--color-second); line-height: 1.35; }
 .figures dd { font-size: var(--size-number); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.probes { display: flex; flex-wrap: wrap; gap: 8px 40px; }
+#diagStatus:not(:empty), #diagSummary { margin-top: 14px; }
+.below { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--part)), 1fr)); gap: 48px 56px; padding: 72px var(--edge) 96px; background: var(--color-bg); }
+.below section { display: grid; align-content: start; justify-items: start; gap: 12px; max-width: 720px; color: var(--color-second); }
+.below h2, .below button { color: var(--color-ink); }
+.probes { display: grid; gap: 8px; }
 .probes li { display: flex; gap: 12px; }
-.probes b { font-weight: 600; }
+.probes b { font-weight: 600; color: var(--color-ink); }
 .probes .bad b { color: var(--color-bad); }
-.report { max-width: 720px; display: grid; gap: 10px; color: var(--color-second); }
-.report h2 { margin: 0; color: var(--color-ink); }
-.report .actions { justify-content: flex-start; margin-top: 14px; color: var(--color-ink); }
-.report textarea { color: var(--color-ink); }
 
 @media (max-width: 1180px) {
   .view.foot .row { flex-wrap: wrap; }
@@ -316,7 +335,7 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
 
 @media (max-width: 760px) {
   :root {
-    --size-title: 38px; --size-number: 25px; --edge: 20px;
+    --size-title: 38px; --size-number: 25px; --edge: 20px; --tile: 200px;
     --shade-stage: var(--shade-stage-phone);
   }
   .top { top: calc(16px + env(safe-area-inset-top)); flex-wrap: wrap; gap: 6px 20px; }
@@ -346,9 +365,9 @@ body[data-film="running"] :is(.top, .foot > *):has(:focus-visible), body[data-fi
   .band { flex-wrap: wrap; align-content: flex-end; padding-bottom: 70px; }
   .band > canvas { height: 54px; }
   .skins { margin-bottom: calc((24px + env(safe-area-inset-bottom)) * -1); }
-  .skins button { width: 116px; }
-  .skins canvas { width: 88px; height: 88px; }
-  .view.plain { padding-top: 120px; gap: 44px; }
+  .parts { gap: 40px; padding-block: 56px 80px; }
+  .parts dd { min-height: 0; margin-top: 18px; }
+  .below { gap: 40px; padding-block: 48px 64px; }
   .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
 }
 

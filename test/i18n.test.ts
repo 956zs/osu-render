@@ -150,7 +150,7 @@ test('script references only existing keys and every key is used', async () => {
   assert.ok(staticKeys.length > 10);
   assert.deepEqual(staticKeys.filter((key) => !english.has(key)), []);
   const dynamicPrefixes = [...script.matchAll(/\bt\(`([a-z][\w.]*)\.\$\{/g)].map((match) => `${match[1]}.`);
-  assert.deepEqual([...new Set(dynamicPrefixes)].sort(), ['encoder.', 'errors.', 'job.steps.', 'reason.', 'renderer.kind.', 'status.']);
+  assert.deepEqual([...new Set(dynamicPrefixes)].sort(), ['encoder.', 'errors.', 'job.steps.', 'reason.', 'renderer.kind.', 'skins.parts.', 'status.']);
   const markupKeys = [...markup.matchAll(/\sdata-i18n(?:-[a-z-]+)?="([a-z][\w.]*)"/g)].map((match) => match[1]);
   const used = new Set([...staticKeys, ...markupKeys]);
   const unused = [...english.keys()].filter((key) => !used.has(key) && !dynamicPrefixes.some((prefix) => key.startsWith(prefix)));

@@ -243,7 +243,17 @@
     "uploading": "正在上傳並安裝 Skin…",
     "installed": "已安裝「{name}」，下一次渲染會使用它。",
     "failed": "Skin 上傳失敗，請檢查網路連線後再試一次。",
-    "upload": "上傳 .osk"
+    "upload": "上傳 .osk",
+    "play": "點圓圈就能打，也可以按 Z 和 X。",
+    "playTouch": "點圓圈就能打。",
+    "parts": {
+      "circles": "打擊圈",
+      "slider": "滑條",
+      "cursor": "游標",
+      "numbers": "數字",
+      "results": "判定",
+      "combo": "連擊數"
+    }
   },
   "diagnostics": {
     "title": "診斷",

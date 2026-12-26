@@ -347,8 +347,7 @@ test('the chosen skin is in sight when the page of the skins opens, and a wheel 
 
 test('diagnostics tab offers report actions and renderer details', async () => {
   const { markup, script } = await page();
-  const card = /<section class="report" id="diagnostics"[^>]*>([\s\S]*?)<\/section>/.exec(markup)?.[1] ?? '';
-  assert.ok(card, 'diagnostics card is missing');
+  const card = section(markup, 'view-diagnostics');
   for (const id of ['diagDownload', 'diagCopy', 'diagIssue']) assert.match(startTag(card, id), /^<button type="button"/);
   assert.match(startTag(card, 'diagSend'), /^<button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics\.send">/);
   assert.match(startTag(card, 'diagAutoSend'), /\shidden\s/);
@@ -379,8 +378,11 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(markup, /\s(?:src|href)="(?:https?:)?\/\//, 'no external resources');
   assert.doesNotMatch(css, /@import|url\(\s*["']?(?:https?:)?\/\//);
   assert.deepEqual(css.match(/url\([^)]*\)/g), ['url("/mona-sans.woff2")'], 'the typeface is a file of this server');
-  assert.match(script, /from '\.\/scene\.js';/);
-  assert.deepEqual(script.match(/^import .*$/gm)?.length, 1);
+  const imports = [...script.matchAll(/^import .* from '\.(\/[\w-]+\.js)';$/gm)].map((match) => match[1]);
+  assert.deepEqual(imports, ['/practice.js', '/scene.js', '/skin-parts.js', '/skin-sounds.js']);
+  assert.equal(script.match(/^import .*$/gm)?.length, imports.length);
+  const server = await readFile('src/http.ts', 'utf8');
+  for (const file of imports) assert.ok(server.includes(`'${file}': ['${file.slice(1)}'`), `the server hands out ${file}`);
   // The SVG namespace is an identifier, not a resource; GitHub is only the issue/notes link prefix.
   assert.deepEqual(script.match(/https?:\/\/[^'"\s)]*/g), ['http://www.w3.org/2000/svg', 'https://github.com/']);
   for (const button of markup.match(/<button\b[^>]*>/g) ?? []) assert.match(button, /^<button type="(?:button|submit)"/);
@@ -402,8 +404,8 @@ test('no line of words is set tighter than its letters allow', async () => {
 
 test('the play keeps clear of the title on every page that shows one', async () => {
   const { script } = await page();
-  assert.match(functionBody(script, 'syncInsets'), /\[renderTitle, jobHeading, skinsTitle\]\.find\(\(title\) => title\.offsetParent !== null\)/);
-  assert.match(script, /for \(const words of \[renderIdle, jobView, skinsTitle, skinStatus\]\) wordSizes\.observe\(words\);/);
+  assert.match(functionBody(script, 'syncInsets'), /\[renderTitle, jobHeading, skinsTitle, diagnosticsTitle\]\.find\(\(title\) => title\.offsetParent !== null\)/);
+  assert.match(script, /for \(const words of \[renderIdle, jobView, skinsTitle, skinStatus, rendererFacts, diagStatus\]\) wordSizes\.observe\(words\);/);
 });
 
 test('motion respects prefers-reduced-motion and focus stays visible', async () => {

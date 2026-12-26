@@ -243,7 +243,17 @@
     "uploading": "Uploading and installing the skin…",
     "installed": "Installed \"{name}\". It will be used for your next render.",
     "failed": "Couldn't upload the skin. Check your connection and try again.",
-    "upload": "Upload .osk"
+    "upload": "Upload .osk",
+    "play": "Click the circles to play. Z and X work too.",
+    "playTouch": "Tap the circles and play.",
+    "parts": {
+      "circles": "Circles",
+      "slider": "Slider",
+      "cursor": "Cursor",
+      "numbers": "Numbers",
+      "results": "Results",
+      "combo": "Combo"
+    }
   },
   "diagnostics": {
     "title": "Diagnostics",

@@ -1,13 +1,16 @@
 // osu-render web UI. Plain ES modules, no build step: every dynamic text goes through textContent or DOM APIs.
 // The picture behind everything is the user's own map and replay, drawn by scene.js; this file decides what it shows.
+import { Hands, practiceScene } from './practice.js';
 import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan, songTime } from './scene.js';
+import { skinParts } from './skin-parts.js';
+import { SkinSounds } from './skin-sounds.js';
 
 const $ = (selector) => document.querySelector(selector);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ROUTES = ['render', 'history', 'skins', 'diagnostics'];
 const DEFAULT_ROUTE = 'render';
-const PICTURE_ROUTES = ['render', 'skins'];
+const PICTURE_ROUTES = ['render', 'skins', 'diagnostics'];
 const FALLBACK_LANGUAGE = 'en';
 const LANGUAGE_STORAGE_KEY = 'language';
 const TOKEN_STORAGE_KEY = 'serviceToken';
@@ -41,7 +44,14 @@ const PLUGIN_ENABLED = 'enabled';
 // How many past renders to try before the page does without a picture.
 const PICTURE_TRIES = 5;
 const PICTURES_KEPT = 24;
-const SKIN_SIGN_ELEMENTS = ['hitcircle', 'hitcircleoverlay', 'approachcircle', 'default-1'];
+const SKIN_SIGN_ELEMENTS = ['background', 'hitcircle', 'hitcircleoverlay', 'approachcircle', 'default-1'];
+// The skins page shows a skin as it is, whatever is set for the next render.
+const SKIN_SHOW = { useSkinColors: true, useSkinCursor: true, cursorSize: 12, backgroundDim: 45, backgroundBlur: 0, playfieldScale: 100 };
+/** After this long without a move the pattern plays itself again; after a tap sooner. */
+const HAND_IDLE_MS = 6000;
+const HAND_IDLE_TOUCH_MS = 1600;
+const HIT_KEYS = ['KeyZ', 'KeyX'];
+const CONTROLS = 'a, button, input, label, select, textarea, dialog, .skins, .parts';
 const LAZY_MARGIN = '400px';
 const FILM_IDLE_MS = 2500;
 const FILM_STEP_S = 5;
@@ -52,6 +62,9 @@ const PANEL_BESIDE_PICTURE = window.matchMedia('(min-width: 1180px)');
 // Room the words need around the playfield, in pixels.
 const INSETS = { render: { top: 96, bottom: 236 }, skins: { top: 96, bottom: 330 }, phone: { top: 110, bottom: 340 }, low: { top: 16, bottom: 150 } };
 const WORDS_CLEAR = 28;
+/** From this width per height on there is room for the combo counter beside the playfield; else it stands under the languages. */
+const COMBO_BESIDE_FROM = 1.4;
+const COMBO_TOP = 110;
 
 const languageButtons = [...document.querySelectorAll('#language [data-lang]')];
 const LANGUAGES = languageButtons.map((button) => button.dataset.lang);
@@ -143,6 +156,8 @@ const skinDrop = $('#skinDrop');
 const skinFile = $('#skinFile');
 const skinStatus = $('#skinStatus');
 const skinList = $('#skinList');
+const skinPartList = $('#skinParts');
+const diagnosticsTitle = $('#diagnosticsTitle');
 const rendererFacts = $('#rendererFacts');
 const probeList = $('#probeList');
 const probesEmpty = $('#probesEmpty');
@@ -204,6 +219,15 @@ const bands = new Map();
 let skinNames = ['default'];
 let skinMessage = null;
 let skinBusy = false;
+let partsKey = null;
+let handIdle = null;
+const practice = practiceScene();
+const covers = new Map();
+const pageCovers = new Map();
+const skinSounds = new SkinSounds(async (name, sound) => {
+  const response = await api(`/api/skins/${encodeURIComponent(name)}/sounds/${sound}`);
+  return response.ok ? response.arrayBuffer() : null;
+});
 let activePreset = null;
 let presetMessage = null;
 let diagnosticsReport = null;
@@ -291,6 +315,19 @@ for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventLi
   if (input.pointerType) document.body.dataset.pointer = input.pointerType;
   if (!isTapOnFilm(input)) wakeFilm();
 });
+// The skins page is played with the pointer or with Z and X.
+for (const event of ['pointermove', 'pointerdown']) window.addEventListener(event, (input) => {
+  if (!onField(input)) { if (event === 'pointermove') dropHand(); return; }
+  if (event === 'pointerdown') { if (input.button !== 0) return; skinSounds.start(); }
+  moveHand(input);
+  if (event === 'pointerdown') pressHand();
+});
+document.documentElement.addEventListener('pointerleave', dropHand);
+window.addEventListener('keydown', (input) => {
+  if (!stage.hand || input.repeat || input.ctrlKey || input.metaKey || input.altKey || !HIT_KEYS.includes(input.code)) return;
+  skinSounds.start(); pressHand();
+});
+stage.onLoop = () => stage.hand?.play.loop();
 // A tap while only the film is on screen brings the controls back and does nothing else. A screen reader's press
 // (detail 0) names its control and goes through.
 window.addEventListener('click', (event) => {
@@ -347,7 +384,7 @@ window.addEventListener('drop', (event) => {
 });
 new ResizeObserver(() => { syncInsets(); stage.layout(); }).observe(stageBox);
 const wordSizes = new ResizeObserver(syncInsets);
-for (const words of [renderIdle, jobView, skinsTitle, skinStatus]) wordSizes.observe(words);
+for (const words of [renderIdle, jobView, skinsTitle, skinStatus, rendererFacts, diagStatus]) wordSizes.observe(words);
 new ResizeObserver(() => strip.layout()).observe($('#strip'));
 
 restoreOptions();
@@ -434,34 +471,71 @@ async function decodeImage(url) {
 }
 /** Options the picture is drawn with: those of the render on screen, or what is set for the next one. */
 function pictureOptions() {
+  if (route === 'skins') return { ...renderOptions(), ...SKIN_SHOW };
   return route === 'render' && jobShown ? currentJob?.options ?? renderOptions() : renderOptions();
+}
+/** The cover of a render's map from osu!, as a blob URL; null when there is none. Kept, and asked for once. */
+function loadCover(id, size = 'band') {
+  const key = `${id} ${size}`;
+  if (!covers.has(key)) covers.set(key, api(`/api/renders/${id}/cover/${size}`).then(async (response) => (response.ok ? URL.createObjectURL(await response.blob()) : null)).catch(() => { covers.delete(key); return null; }));
+  return covers.get(key);
+}
+/** The cover of a render for the whole page: of the two pictures osu! has, the one that needs less enlarging. */
+function pageCover(id) {
+  if (!pageCovers.has(id)) pageCovers.set(id, Promise.all(['page', 'band'].map(async (size) => decodeImage(await loadCover(id, size)))).then((images) => {
+    const growth = (image) => Math.max(stageBox.clientWidth / image.naturalWidth, stageBox.clientHeight / image.naturalHeight);
+    return images.filter(Boolean).sort((a, b) => growth(a) - growth(b))[0] ?? null;
+  }));
+  return pageCovers.get(id);
+}
+/** The newest render that has a cover. */
+async function newestCover() {
+  for (const id of wantedPictures()) { const image = await pageCover(id); if (image) return image; }
+  return null;
 }
 function wantedPictures() {
   if (route === 'render' && jobShown) return currentJob && MAPPED_STATUSES.includes(currentJob.status) ? [currentJob.id] : [];
   return (historyItems ?? []).filter((item) => item.beatmap).slice(0, PICTURE_TRIES).map((item) => item.id);
 }
+/** No map to show: a pattern of our own, in the chosen skin and on the picture of its main menu. */
+function showPractice() {
+  if (picture.scene === practice) return;
+  picture = { id: null, scene: practice };
+  motionKey = null;
+  stage.setOptions(pictureOptions());
+  stage.show(practice, null);
+  showBackdrop('skin');
+}
+function showBackdrop(kind) {
+  document.body.dataset.picture = kind;
+  stageBox.dataset.shown = String(kind !== 'none');
+}
 async function syncPicture() {
-  if (!PICTURE_ROUTES.includes(route)) { stage.stop(); motionKey = null; return; }
+  if (!PICTURE_ROUTES.includes(route)) { stage.stop(); motionKey = null; dropHand(); return; }
+  if (route === 'skins') { pictureKey = null; showPractice(); syncOptions(); return; }
+  dropHand();
+  const watching = route === 'render' && jobShown;
   const ids = wantedPictures();
   // Before the first answer about past renders nobody knows whether there is a picture.
-  if (!ids.length && historyItems === null && !historyMessage && !jobShown) return;
-  const key = JSON.stringify([ids, jobShown && !picture.scene ? currentJob?.status : null]);
+  if (!ids.length && historyItems === null && !historyMessage && !watching) return;
+  const key = JSON.stringify([ids, watching && !picture.scene ? currentJob?.status : null]);
   if (key !== pictureKey) {
     pictureKey = key;
     let found = null;
     let id = null;
     for (id of ids) { found = await loadPicture(id); if (found || key !== pictureKey) break; }
     if (key !== pictureKey) return;
+    if (!found && !watching) { showPractice(); syncOptions(); return; }
     if (!found) id = null;
     if (id !== picture.id || !found) {
-      const image = await decodeImage(found?.url);
+      // A render whose map is gone still has the cover of its map.
+      const image = await decodeImage(found ? found.url : null) ?? (ids.length ? await pageCover(found ? id : ids[0]) : null);
       if (key !== pictureKey) return;
       picture = { id, scene: found?.scene ?? null };
       motionKey = null;
       stage.show(picture.scene, image);
+      showBackdrop(picture.scene ? 'map' : image ? 'cover' : 'none');
     }
-    document.body.dataset.picture = picture.scene ? 'map' : 'none';
-    stageBox.dataset.shown = String(Boolean(picture.scene));
   }
   syncOptions();
 }
@@ -470,8 +544,16 @@ async function syncOptions() {
   const options = pictureOptions();
   stage.setOptions(options);
   renderScore(options); renderStrip(options); syncMotion();
-  const skin = await loadSkin(options.skin ?? 'default');
-  if (pictureOptions().skin === options.skin && stage.painter.skin !== skin) { stage.setSkin(skin); renderStrip(options); }
+  const name = options.skin ?? 'default';
+  const skin = await loadSkin(name);
+  if (pictureOptions().skin !== options.skin) return;
+  if (stage.painter.skin !== skin) { stage.setSkin(skin); renderStrip(options); }
+  renderParts(name, skin);
+  if (picture.scene !== practice) return;
+  await loadSkin(name, ['background']);
+  // A skin without a picture of its own stands on the newest map.
+  const background = skin.images.get('background') ?? (route === 'skins' ? null : await newestCover());
+  if (picture.scene === practice && stage.painter.skin === skin && stage.image !== background) stage.setImage(background);
 }
 function syncMotion() {
   const { scene } = picture;
@@ -479,7 +561,7 @@ function syncMotion() {
   const key = JSON.stringify([picture.id, route === 'render' && jobShown, data?.status, data?.status === 'rendering' ? [data.progress, data.speed] : null, !jobVideo.hidden]);
   if (!scene || !PICTURE_ROUTES.includes(route) || key === motionKey) return;
   motionKey = key;
-  if (!(route === 'render' && jobShown)) { stage.play(bestMoment(scene)); return; }
+  if (!(route === 'render' && jobShown)) { stage.play(scene.practice ? scene.opening : bestMoment(scene)); return; }
   if (!jobVideo.hidden) { stage.stop(); return; }
   const at = (progress) => { const { start, end } = songSpan(scene); return start + (end - start) * Math.min(100, progress) / 100; };
   if (data?.status === 'rendering') stage.follow(at(percent(data.progress)), at(percent(data.progress) + 1), typeof data.speed === 'number' ? data.speed : 1);
@@ -491,14 +573,19 @@ function syncInsets() {
   const low = LOW.matches ? { ...INSETS.low, left: stageBox.clientWidth * LOW_LEFT_SHARE } : null;
   const base = low ?? (PHONE.matches ? INSETS.phone : INSETS[route] ?? INSETS.render);
   // Long words need two lines or put the settings on two rows: the title moves up, and the play with it.
-  const heading = low ? null : [renderTitle, jobHeading, skinsTitle].find((title) => title.offsetParent !== null);
+  const heading = low ? null : [renderTitle, jobHeading, skinsTitle, diagnosticsTitle].find((title) => title.offsetParent !== null);
   const words = heading ? stageBox.clientHeight - heading.getBoundingClientRect().top + WORDS_CLEAR : 0;
   const panel = [drawer, presetsDialog].find((dialog) => dialog.open) ?? (jobDetails.hidden ? null : jobDetails);
-  const noticeRow = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--notice-row'));
-  stage.setInsets({ left: 0, ...base, bottom: Math.max(base.bottom, words), top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 });
+  const look = getComputedStyle(document.documentElement);
+  const noticeRow = Number.parseFloat(look.getPropertyValue('--notice-row'));
+  const edge = Number.parseFloat(look.getPropertyValue('--edge'));
+  const insets = { left: 0, ...base, bottom: Math.max(base.bottom, words), top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 };
+  const [width, height] = [stageBox.clientWidth - insets.right, stageBox.clientHeight];
+  stage.comboAt = low ? null : { x: width - edge, y: width > height * COMBO_BESIDE_FROM ? (insets.top + height - insets.bottom) / 2 : COMBO_TOP + noticeRow };
+  stage.setInsets(insets);
 }
 function renderScore(options) {
-  const play = route === 'render' && !tokenNeeded && jobVideo.hidden ? picture.scene?.play : null;
+  const play = route === 'render' && !tokenNeeded && jobVideo.hidden && !picture.scene?.practice ? picture.scene?.play : null;
   score.hidden = !play || options.showScore === false;
   if (score.hidden) return;
   scoreValue.replaceChildren(...groupsOfThree(play.score).map((group) => element('span', '', group)));
@@ -1023,7 +1110,7 @@ async function loadHistory(message = null) {
   } catch { historyMessage = { key: 'history.failed' }; }
   if (historyItems?.some((item) => item.id === runningId && TERMINAL_STATUSES.includes(item.status))) releaseRenderTab();
   renderHistory();
-  if (!jobShown) syncPicture();
+  if (!jobShown || route !== 'render') syncPicture();
   clearTimeout(historyTimer);
   if (route === 'history' && historyItems?.some((item) => !TERMINAL_STATUSES.includes(item.status))) {
     historyTimer = setTimeout(() => loadHistory(), HISTORY_POLL_MS);
@@ -1061,14 +1148,20 @@ function historyBand(item) {
   return band.entry;
 }
 async function showBandPicture(band) {
-  const found = band ? await loadPicture(band.item.id) : null;
-  if (!found || bands.get(band.item.id) !== band) return;
+  if (!band) return;
+  const showImage = (url) => {
+    band.image.addEventListener('load', () => band.image.classList.add('shown'), { once: true });
+    band.image.src = url;
+  };
+  const found = await loadPicture(band.item.id);
+  // The map may be gone from this disk; osu! still has its cover.
+  const cover = found?.url ? null : await loadCover(band.item.id);
+  if ((!found && !cover) || bands.get(band.item.id) !== band) return;
+  if (!found) { band.entry.dataset.picture = 'cover'; showImage(cover); return; }
   band.entry.dataset.picture = 'map';
   band.strip.show(found.scene, comboColors(found.scene, BUILT_IN_SKIN, {}));
   renderBand(band);
-  if (!found.url) return;
-  band.image.addEventListener('load', () => band.image.classList.add('shown'), { once: true });
-  band.image.src = found.url;
+  if (found.url ?? cover) showImage(found.url ?? cover);
 }
 function renderBand(band) {
   const { item, entry } = band;
@@ -1292,7 +1385,9 @@ async function loadSkin(name, only = null) {
     skins.set(name, pending);
   }
   const skin = await skins.get(name);
-  await Promise.all((only ?? Object.keys(skin.elements)).filter((element) => element in skin.elements).map((element) => {
+  // The picture of the main menu is large: only who shows it asks for it by name.
+  const wanted = only ?? Object.keys(skin.elements).filter((element) => element !== 'background');
+  await Promise.all(wanted.filter((element) => element in skin.elements).map((element) => {
     if (!skin.asked.has(element)) skin.asked.set(element, loadSkinImage(name, element).then((image) => { if (image) skin.images.set(element, image); }));
     return skin.asked.get(element);
   }));
@@ -1329,6 +1424,55 @@ function renderSkins() {
   }
   if (changed) showChosenSkin();
 }
+/** Every part of the chosen skin, below the play. */
+function renderParts(name, skin) {
+  if (route !== 'skins') return;
+  const key = JSON.stringify([name, currentLanguage]);
+  if (partsKey === key) return;
+  partsKey = key;
+  skinPartList.replaceChildren(...skinParts(skin).map(([part, sheets]) => {
+    const row = element('div', '');
+    row.dataset.part = part;
+    const content = element('dd', '');
+    content.setAttribute('aria-hidden', 'true');
+    content.append(...sheets);
+    row.append(element('dt', '', t(`skins.parts.${part}`)), content);
+    return row;
+  }));
+}
+
+// ---- playing on the skins page ----
+function onField(input) {
+  return route === 'skins' && picture.scene === practice && !stage.still.matches && !document.querySelector('dialog[open]')
+    && !input.target.closest?.(CONTROLS) && window.scrollY < stageBox.clientHeight / 2 && stage.covers(input.clientX, input.clientY + window.scrollY);
+}
+function moveHand({ clientX: x, clientY, pointerType }) {
+  const y = clientY + window.scrollY;
+  if (!stage.hand) {
+    const play = new Hands(practice, { onHit: () => skinSounds.play(skinSelect.value, 'hit'), onBreak: () => skinSounds.play(skinSelect.value, 'break') });
+    play.restart(stage.now);
+    stage.hand = { play, x, y, trail: [] };
+    document.body.dataset.playing = 'true';
+  }
+  const { hand } = stage;
+  if (pointerType !== 'touch') hand.trail.push({ x: hand.x, y: hand.y, at: performance.now() });
+  hand.x = x; hand.y = y;
+  clearTimeout(handIdle);
+  handIdle = setTimeout(dropHand, pointerType === 'touch' ? HAND_IDLE_TOUCH_MS : HAND_IDLE_MS);
+}
+function pressHand() {
+  const { hand } = stage;
+  const name = skinSelect.value;
+  loadSkin(name, []).then((skin) => skinSounds.load(name, skin.sounds ?? []));
+  hand.play.press(...stage.field(hand.x, hand.y), stage.now);
+}
+function dropHand() {
+  if (!stage.hand) return;
+  clearTimeout(handIdle);
+  stage.hand = null;
+  delete document.body.dataset.playing;
+}
+
 function showChosenSkin() {
   skinList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
@@ -1347,7 +1491,7 @@ async function uploadSkin(file) {
     const data = await readJson(response);
     if (!response.ok || typeof data?.name !== 'string') { showSkin(data?.error ?? { key: 'skins.failed' }, 'error'); return; }
     // An upload may replace a skin of the same name.
-    skins.delete(data.name); skinList.replaceChildren();
+    skins.delete(data.name); skinSounds.forget(data.name); partsKey = null; skinList.replaceChildren();
     skinSelect.dataset.wanted = data.name;
     await loadSkins();
     showSkin({ key: 'skins.installed', vars: { name: data.name } }, 'ok');

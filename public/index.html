@@ -242,49 +242,61 @@
       <p class="second end" id="historyHint" hidden data-i18n="history.hint">Your last 20 renders. Files are deleted automatically after a while.</p>
     </section>
 
-    <section class="view foot" id="view-skins" data-view="skins" aria-labelledby="skinsTitle" hidden>
+    <section id="view-skins" data-view="skins" aria-labelledby="skinsTitle" hidden>
+     <div class="view foot">
       <div class="row">
-        <h1 class="title" id="skinsTitle" tabindex="-1"></h1>
+        <div>
+          <h1 class="title" id="skinsTitle" tabindex="-1"></h1>
+          <p class="second"><span class="with-mouse" data-i18n="skins.play">Click the circles to play. Z and X work too.</span><span class="with-touch" data-i18n="skins.playTouch">Tap the circles and play.</span></p>
+        </div>
         <label class="primary" id="skinDrop"><input id="skinFile" type="file" accept=".osk" class="sr-only"><span data-i18n="skins.upload">Upload .osk</span></label>
       </div>
       <p class="second" id="skinStatus" role="status" aria-live="polite"></p>
       <ul class="skins" id="skinList" role="list"></ul>
+     </div>
+     <dl class="parts" id="skinParts"></dl>
     </section>
 
-    <section class="view plain" id="view-diagnostics" data-view="diagnostics" aria-labelledby="diagnosticsTitle" hidden>
-      <div class="status" id="rendererStatus" role="status" aria-live="polite">
-        <h1 class="title" id="diagnosticsTitle" tabindex="-1"><span id="rendererLabel" data-i18n="diagnostics.title">Diagnostics</span></h1>
-        <p class="second" id="rendererReason"></p>
-      </div>
-      <dl class="figures" id="rendererFacts"></dl>
-      <section aria-labelledby="selftestTitle">
-        <h2 id="selftestTitle" data-i18n="diagnostics.renderer.probes">Encoder self-test</h2>
-        <p class="second" id="probesEmpty" data-i18n="diagnostics.renderer.probesHint">Download or copy the report to run the self-test.</p>
-        <ul class="probes" id="probeList"></ul>
-      </section>
-      <section class="report" id="diagnostics" aria-labelledby="reportTitle">
-        <h2 id="reportTitle" data-i18n="diagnostics.report">Report for the developer</h2>
-        <ul>
-          <li data-i18n="diagnostics.list.system">OS, CPU, GPU and driver versions</li>
-          <li data-i18n="diagnostics.list.encoders">Encoder self-test results, danser and FFmpeg info</li>
-          <li data-i18n="diagnostics.list.renders">Your recent render results, errors and logs, with home folder paths removed</li>
-        </ul>
-        <p data-i18n="diagnostics.never">It never includes tokens, secrets, IP addresses or player names.</p>
-        <p id="diagPrivacy" data-i18n="diagnostics.privacy">Nothing is sent automatically. You choose whether to share it.</p>
-        <p id="diagAutoSend" hidden data-i18n="diagnostics.autoSend">This server sends a redacted report to the developer after every finished render.</p>
-        <div class="actions">
-          <button type="button" id="diagDownload" class="primary" data-i18n="diagnostics.download">Download report</button>
-          <button type="button" id="diagCopy" class="glass" data-i18n="diagnostics.copy">Copy summary</button>
-          <button type="button" id="diagIssue" class="glass" data-i18n="diagnostics.issue">Open GitHub issue</button>
-          <button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics.send">Send to developer</button>
+    <section id="view-diagnostics" data-view="diagnostics" aria-labelledby="diagnosticsTitle" hidden>
+      <div class="view foot" id="diagnostics">
+        <div class="status" id="rendererStatus" role="status" aria-live="polite">
+          <h1 class="title" id="diagnosticsTitle" tabindex="-1"><span id="rendererLabel" data-i18n="diagnostics.title">Diagnostics</span></h1>
+          <p class="second" id="rendererReason"></p>
+        </div>
+        <div class="row">
+          <dl class="figures" id="rendererFacts"></dl>
+          <div class="actions">
+            <button type="button" id="diagCopy" class="glass" data-i18n="diagnostics.copy">Copy summary</button>
+            <button type="button" id="diagIssue" class="glass" data-i18n="diagnostics.issue">Open GitHub issue</button>
+            <button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics.send">Send to developer</button>
+            <button type="button" id="diagDownload" class="primary" data-i18n="diagnostics.download">Download report</button>
+          </div>
         </div>
         <p class="second" id="diagStatus" role="status" aria-live="polite"></p>
         <textarea class="field" id="diagSummary" readonly hidden aria-label="Report summary" data-i18n-aria-label="diagnostics.summaryLabel"></textarea>
-      </section>
-      <section id="tokenSection" aria-labelledby="tokenTitle" hidden>
-        <h2 id="tokenTitle" data-i18n="upload.tokenLabel">Service token</h2>
-        <button type="button" id="tokenChange" class="glass" data-i18n="upload.tokenChange">Change token</button>
-      </section>
+      </div>
+      <div class="below">
+        <section aria-labelledby="reportTitle">
+          <h2 id="reportTitle" data-i18n="diagnostics.report">Report for the developer</h2>
+          <ul>
+            <li data-i18n="diagnostics.list.system">OS, CPU, GPU and driver versions</li>
+            <li data-i18n="diagnostics.list.encoders">Encoder self-test results, danser and FFmpeg info</li>
+            <li data-i18n="diagnostics.list.renders">Your recent render results, errors and logs, with home folder paths removed</li>
+          </ul>
+          <p data-i18n="diagnostics.never">It never includes tokens, secrets, IP addresses or player names.</p>
+          <p id="diagPrivacy" data-i18n="diagnostics.privacy">Nothing is sent automatically. You choose whether to share it.</p>
+          <p id="diagAutoSend" hidden data-i18n="diagnostics.autoSend">This server sends a redacted report to the developer after every finished render.</p>
+        </section>
+        <section aria-labelledby="selftestTitle">
+          <h2 id="selftestTitle" data-i18n="diagnostics.renderer.probes">Encoder self-test</h2>
+          <p id="probesEmpty" data-i18n="diagnostics.renderer.probesHint">Download or copy the report to run the self-test.</p>
+          <ul class="probes" id="probeList"></ul>
+        </section>
+        <section id="tokenSection" aria-labelledby="tokenTitle" hidden>
+          <h2 id="tokenTitle" data-i18n="upload.tokenLabel">Service token</h2>
+          <button type="button" id="tokenChange" class="glass" data-i18n="upload.tokenChange">Change token</button>
+        </section>
+      </div>
     </section>
 </main>
 </body>

@@ -1,3 +1,5 @@
+import { MARK_MS } from './practice.js';
+
 // Draws a beatmap with the replay's own cursor, and the strip that holds every object of the song. Plain canvas, no
 // text from the server: only numbers, colours and pictures. app.js decides what is shown and when.
 
@@ -15,6 +17,8 @@ const FOLLOW_CIRCLE_SCALE = 1.95;
 const CURSOR_SCALE = 0.95;
 const BODY_SHADES = 22;
 const SKIN_CIRCLE_PX = 128;
+/** Skins turn a part off with a picture of one or two pixels. */
+const EMPTY_PX = 2;
 const SKIN_SCREEN_HEIGHT = 768;
 const DIGIT_SCALE = 0.8;
 const BLUR_MAX_PX = 40;
@@ -41,7 +45,10 @@ const STRIP_REST = '#5c5c5c';
 const FOLLOW_CIRCLE = '#ffb224';
 // osu!'s own combo colours, for maps and skins that bring none.
 const DEFAULT_COLORS = ['#ffc000', '#00ca00', '#127cff', '#f21839'];
-export const BUILT_IN_SKIN = Object.freeze({ colors: [], sliderBorder: null, sliderTrack: null, overlap: -2, elements: {}, images: new Map() });
+export const BUILT_IN_SKIN = Object.freeze({ colors: [], sliderBorder: null, sliderTrack: null, overlap: -2, comboOverlap: 0, elements: {}, sounds: [], images: new Map() });
+const MARK_COLORS = { 300: '#66ccff', 100: '#88e85c', 50: '#ffcc4d', 0: '#ff5c6c' };
+/** Size of the combo counter in osu!, and the room it keeps to the edge, in skin pixels. */
+const COMBO_SCALE = 1.28;
 
 export function mix(from, to, share) {
   const channels = (color) => [1, 3, 5].map((index) => Number.parseInt(color.slice(index, index + 2), 16));
@@ -106,7 +113,7 @@ function pathPoint(path, share) {
 }
 
 /** Hit circles, approach circles and cursors in one look: the skin's pictures where it has them, our own elsewhere. */
-class Painter {
+export class Painter {
   constructor() { this.skin = BUILT_IN_SKIN; this.tints = new Map(); }
 
   use(skin) { this.skin = skin; this.tints.clear(); }
@@ -130,6 +137,7 @@ class Painter {
   /** `scale`: screen pixels per skin pixel. */
   picture(g, element, x, y, scale, color = null) {
     const image = color ? this.tinted(element, color) : this.skin.images.get(element);
+    if (image.width <= EMPTY_PX || image.height <= EMPTY_PX) return;
     const density = this.skin.elements[element] ?? 1;
     const [width, height] = [image.width / density * scale, image.height / density * scale];
     if (width > 1 && height > 1) g.drawImage(image, x - width / 2, y - height / 2, width, height);
@@ -154,19 +162,90 @@ class Painter {
 
   number(g, text, x, y, r, unit) {
     const digits = [...text].map((digit) => `default-${digit}`);
-    if (digits.every((digit) => this.has(digit))) {
-      const scale = unit * DIGIT_SCALE;
-      const widths = digits.map((digit) => this.skin.images.get(digit).width / (this.skin.elements[digit] ?? 1));
-      let left = x - (widths.reduce((sum, width) => sum + width, 0) - this.skin.overlap * (digits.length - 1)) * scale / 2;
-      digits.forEach((digit, index) => {
-        this.picture(g, digit, left + widths[index] * scale / 2, y, scale);
-        left += (widths[index] - this.skin.overlap) * scale;
-      });
-      return;
-    }
+    if (digits.every((digit) => this.has(digit))) { this.digits(g, digits, x, y, unit * DIGIT_SCALE, this.skin.overlap, 0.5); return; }
     if (this.has('hitcircle')) return; // a skin without digits shows none
     g.fillStyle = WHITE; g.font = `600 ${r * 0.77}px "Mona Sans", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     g.fillText(text, x, y + r * 0.275);
+  }
+
+  /** Pictures of digits side by side. `anchor`: the share of their width that lies left of x. */
+  digits(g, elements, x, y, scale, overlap, anchor) {
+    const widths = elements.map((digit) => this.skin.images.get(digit).width / (this.skin.elements[digit] ?? 1));
+    let left = x - (widths.reduce((sum, width) => sum + width, 0) - overlap * (elements.length - 1)) * scale * anchor;
+    elements.forEach((digit, index) => {
+      this.picture(g, digit, left + widths[index] * scale / 2, y, scale);
+      left += (widths[index] - overlap) * scale;
+    });
+  }
+
+  /** What a hit was worth: the skin's picture, else a number. Three hundred is only shown by skins that have one. */
+  mark(g, points, x, y, r, age) {
+    if (age < 0 || age > MARK_MS) return;
+    const grown = 0.7 + 0.3 * Math.min(1, age / 110);
+    const element = `hit${points}`;
+    g.save(); g.globalAlpha *= clamp((MARK_MS - age) / 260, 0, 1);
+    const drop = points === 0 ? r * 0.35 * (age / MARK_MS) ** 2 : 0;
+    if (this.has(element)) this.picture(g, element, x, y + drop, r * 2 / SKIN_CIRCLE_PX * grown);
+    else if (points !== 300) {
+      g.fillStyle = MARK_COLORS[points]; g.font = `700 ${r * 0.62 * grown}px "Mona Sans", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(points ? String(points) : '✕', x, y + drop);
+    }
+    g.restore();
+  }
+
+  /** The combo counter, its right edge at x and its middle at y. */
+  combo(g, value, x, y, height) {
+    const digits = [...String(value)].map((digit) => `combo-${digit}`);
+    const scale = height / SKIN_SCREEN_HEIGHT * COMBO_SCALE;
+    if (digits.every((digit) => this.has(digit))) {
+      if (this.has('combo-x')) digits.push('combo-x');
+      this.digits(g, digits, x, y, scale, this.skin.comboOverlap ?? 0, 1);
+      return;
+    }
+    g.fillStyle = WHITE; g.font = `600 ${44 * scale}px "Mona Sans", sans-serif`; g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(`${value}x`, x, y);
+  }
+
+  /** A cursor's trail in the skin's own picture. */
+  stamps(g, points, height) {
+    const scale = height / SKIN_SCREEN_HEIGHT;
+    const image = this.skin.images.get('cursortrail');
+    const step = Math.max(2, image.width / (this.skin.elements.cursortrail ?? 1) * scale * 0.18);
+    g.save();
+    const full = g.globalAlpha;
+    for (let index = points.length - 1; index > 0; index -= 1) {
+      const [[ax, ay], [bx, by]] = [points[index - 1], points[index]];
+      const count = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+      for (let part = count; part > 0; part -= 1) {
+        const share = part / count;
+        g.globalAlpha = full * (1 - (index - 1 + share) / (points.length - 1)) * 0.8;
+        this.picture(g, 'cursortrail', ax + (bx - ax) * share, ay + (by - ay) * share, scale);
+      }
+    }
+    g.restore();
+  }
+
+  /** The cursor with its trail; points[0] is where it is now. `height`: of the screen the skin is drawn for. */
+  pointer(g, points, r, { own, height, color = WHITE }) {
+    if (own && this.has('cursortrail')) this.stamps(g, points, height);
+    else this.trail(g, points, r * 0.86, color);
+    this.cursor(g, points[0][0], points[0][1], r, { own, height, color });
+  }
+
+  /** One shape of many circles that get smaller, filled once: no beads, and no folds where the cursor turns. */
+  trail(g, points, r, color) {
+    g.save(); g.globalAlpha = 0.5; g.fillStyle = color; g.beginPath();
+    for (let index = 1; index < points.length; index += 1) {
+      const [[ax, ay], [bx, by]] = [points[index - 1], points[index]];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (r * TRAIL_SPACING)));
+      for (let step = 0; step < steps; step += 1) {
+        const share = step / steps;
+        const [x, y] = [ax + (bx - ax) * share, ay + (by - ay) * share];
+        const radius = r * (1 - (index - 1 + share) / (points.length - 1));
+        g.moveTo(x + radius, y); g.arc(x, y, radius, 0, TAU);
+      }
+    }
+    g.fill(); g.restore();
   }
 
   approach(g, x, y, r, color, alpha) {
@@ -189,19 +268,29 @@ class Painter {
   }
 }
 
-/** One skin as a sign: a hit circle with its approach circle, for the list of skins. */
+/** One skin as a sign: a hit circle with its approach circle on the picture of its main menu, for the list of skins. */
 export function drawSkin(canvas, skin, color) {
-  const size = canvas.clientWidth;
-  if (!size) return;
+  const [width, height] = [canvas.clientWidth, canvas.clientHeight];
+  if (!width || !height) return;
   const density = window.devicePixelRatio || 1;
-  canvas.width = canvas.height = Math.round(size * density);
+  canvas.width = Math.round(width * density); canvas.height = Math.round(height * density);
   const g = canvas.getContext('2d');
   g.setTransform(density, 0, 0, density, 0, 0);
+  const background = skin.images.get('background');
+  if (background) { cover(g, background, width, height); g.fillStyle = 'rgb(0 0 0 / .3)'; g.fillRect(0, 0, width, height); }
   const painter = new Painter();
   painter.use(skin);
-  const r = size * 0.33;
-  painter.circle(g, { x: size / 2, y: size / 2, r, color, number: 1 });
-  painter.approach(g, size / 2, size / 2, r * 1.42, color, 1);
+  const r = height * 0.25;
+  painter.circle(g, { x: width / 2, y: height * 0.46, r, color, number: 1 });
+  painter.approach(g, width / 2, height * 0.46, r * 1.4, color, 1);
+}
+
+/** Fills width × height with the middle of a picture. */
+function cover(g, image, width, height) {
+  const scale = Math.max(width / image.width, height / image.height);
+  const [w, h] = [image.width * scale, image.height * scale];
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
 }
 
 /** The full-screen picture: the map's background, and over it the objects and the cursor at one moment. */
@@ -214,6 +303,13 @@ export class Stage {
     this.time = 0; this.mode = null; this.frame = 0; this.last = 0; this.touched = 0;
     /** True while a render runs or waits: half the frames. */
     this.spare = false;
+    /** Somebody who plays the practice pattern: { play: Hands, x, y, trail }, or null while it plays itself. */
+    this.hand = null;
+    /** Where the combo counter ends on the right, and its middle, in screen pixels. */
+    this.comboAt = null;
+    /** A place of its own instead of the room between the insets: { scale, x, y }. */
+    this.fixed = null;
+    this.onLoop = null;
     this.bodies = new Map();
     this.still = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.still.addEventListener('change', () => this.wake());
@@ -231,6 +327,8 @@ export class Stage {
     if (!scene) this.stop();
     this.layout();
   }
+
+  setImage(image) { this.image = image; this.layout(); }
 
   setSkin(skin) { this.painter.use(skin); this.bodies.clear(); this.draw(); }
 
@@ -279,13 +377,19 @@ export class Stage {
   tick(now) {
     if (this.mode.name === 'play' && now - this.touched > IDLE_MS) { this.frame = 0; return; }
     this.frame = requestAnimationFrame(this.tick);
+    // Scrolled away: nobody sees it.
+    if (this.mode.name === 'play' && this.playfield.getBoundingClientRect().bottom <= 0) { this.last = now; return; }
     const passed = Math.min(100, now - this.last);
     // danser needs the GPU more than this page does.
     if (passed < (this.spare || this.mode.name === 'follow' ? SPARE_FRAME_MS : FRAME_MS)) return;
     this.last = now;
     if (this.mode.name === 'play') {
       this.time = skipBreak(this.scene, this.time + passed * this.scene.rate);
-      if (this.time > (this.latestEnds.at(-1) ?? 0) + STRIP_TAIL_MS) this.time = (this.scene.objects[0]?.t ?? 0) - this.scene.preempt;
+      if (this.time > (this.latestEnds.at(-1) ?? 0) + STRIP_TAIL_MS) {
+        this.time = (this.scene.objects[0]?.t ?? 0) - this.scene.preempt;
+        this.onLoop?.();
+      }
+      if (this.hand) this.hand.play.advance(...this.field(this.hand.x, this.hand.y), this.time);
     } else {
       const { at, until, rate } = this.mode;
       const cut = Math.max((this.scene.objects[0]?.t ?? at) - this.scene.preempt, at - FOLLOW_CUT_BACK_MS * this.scene.rate);
@@ -311,6 +415,7 @@ export class Stage {
     this.scale = fit * (this.options.playfieldScale ?? 100) / 100;
     this.originX = left + (roomX - PLAYFIELD_WIDTH * this.scale) / 2;
     this.originY = top + (roomY - PLAYFIELD_HEIGHT * this.scale) / 2;
+    if (this.fixed) { this.scale = this.fixed.scale; this.originX = this.fixed.x; this.originY = this.fixed.y; }
     this.bodies.clear();
     this.drawBackdrop(width, height);
     this.draw();
@@ -321,10 +426,7 @@ export class Stage {
     g.setTransform(this.density, 0, 0, this.density, 0, 0);
     g.clearRect(0, 0, width, height);
     if (!this.image) return;
-    const scale = Math.max(width / this.image.width, height / this.image.height);
-    const [w, h] = [this.image.width * scale, this.image.height * scale];
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(this.image, (width - w) / 2, (height - h) / 2, w, h);
+    cover(g, this.image, width, height);
     g.fillStyle = `rgb(0 0 0 / ${(this.options.backgroundDim ?? 0) / 100})`; g.fillRect(0, 0, width, height);
     const blur = (this.options.backgroundBlur ?? 0) / 100 * BLUR_MAX_PX;
     this.backdrop.style.filter = blur > 0 ? `blur(${blur}px)` : '';
@@ -333,6 +435,22 @@ export class Stage {
   x(value) { return this.originX + value * this.scale; }
 
   y(value) { return this.originY + value * this.scale; }
+
+  /** The time right now, between two pictures as well. */
+  get now() { return this.time + (this.frame ? Math.min(100, performance.now() - this.last) * (this.scene?.rate ?? 1) : 0); }
+
+  /** Screen pixels to osu! pixels. */
+  field(x, y) { return [(x - this.originX) / this.scale, (y - this.originY) / this.scale]; }
+
+  /** Whether a point of the screen lies on the playfield or a circle's width beside it. */
+  covers(x, y) {
+    const [fx, fy] = this.field(x, y);
+    const room = this.scene?.radius ?? 0;
+    return fx > -room * 2 && fx < PLAYFIELD_WIDTH + room * 2 && fy > -room && fy < PLAYFIELD_HEIGHT + room;
+  }
+
+  /** The time at which an object is hit: its own, or when the player got it. */
+  struck(index) { return this.hand ? this.hand.play.struck(index) : this.scene.objects[index].t; }
 
   draw() {
     const [width, height] = [this.playfield.clientWidth, this.playfield.clientHeight];
@@ -346,7 +464,39 @@ export class Stage {
     for (const index of [...this.bodies.keys()]) if (!shown.includes(index)) this.bodies.delete(index);
     for (const index of shown) this.followPoints(g, scene.objects[index], scene.objects[index + 1]);
     for (const index of shown.reverse()) this.object(g, index);
-    if (scene.play) this.cursor(g, scene.play.cursor, time);
+    if (scene.practice) this.results(g, height);
+    if (this.hand) this.handCursor(g);
+    else if (scene.play) this.cursor(g, scene.play.cursor, time);
+  }
+
+  /** What the last hits were worth, and the combo. */
+  results(g, height) {
+    const { scene, time } = this;
+    const r = scene.radius * this.scale;
+    const played = this.hand?.play.playing;
+    if (played) for (const mark of this.hand.play.marks) this.painter.mark(g, mark.points, this.x(mark.x), this.y(mark.y), r, time - mark.time);
+    let ended = 0;
+    scene.objects.forEach((object) => {
+      if (object.end > time) return;
+      ended += object.kind === 'slider' ? 2 : 1;
+      if (played || time - object.end > MARK_MS) return;
+      const [x, y] = object.kind === 'slider' ? pathPoint(object.path, object.slides % 2) : [object.x, object.y];
+      this.painter.mark(g, 300, this.x(x), this.y(y), r, time - object.end);
+    });
+    const combo = played ? this.hand.play.combo : ended;
+    if (combo > 0 && this.comboAt) this.painter.combo(g, combo, this.comboAt.x, this.comboAt.y, height);
+  }
+
+  handCursor(g) {
+    const { x, y, trail } = this.hand;
+    const now = performance.now();
+    while (trail.length && now - trail[0].at > TRAIL_MS) trail.shift();
+    const points = [[x, y], ...trail.map((point) => [point.x, point.y]).reverse()];
+    this.drawCursor(g, points, (this.options.cursorSize ?? 12) * CURSOR_SCALE * this.scale, WHITE);
+  }
+
+  drawCursor(g, points, r, color) {
+    this.painter.pointer(g, points, r, { own: this.options.useSkinCursor === true, height: this.playfield.clientHeight, color });
   }
 
   visible() {
@@ -355,11 +505,11 @@ export class Stage {
     let high = objects.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
-      if (this.latestEnds[middle] + HIT_FADE_MS < this.time) low = middle + 1; else high = middle;
+      if (this.latestEnds[middle] + HIT_FADE_MS * 2 < this.time) low = middle + 1; else high = middle;
     }
     const shown = [];
     for (let index = low; index < objects.length && objects[index].t - preempt <= this.time; index += 1) {
-      if (objects[index].end + HIT_FADE_MS >= this.time) shown.push(index);
+      if (Math.max(objects[index].end, this.struck(index)) + HIT_FADE_MS >= this.time) shown.push(index);
     }
     return shown;
   }
@@ -392,12 +542,14 @@ export class Stage {
     const [x, y] = [this.x(object.x), this.y(object.y)];
     if (object.kind === 'slider') this.slider(g, index, object, color, time > object.end ? 1 - (time - object.end) / HIT_FADE_MS : hidden ? Math.max(alpha, 0) : alpha);
     const number = options.showComboNumbers === false ? 0 : object.number;
-    if (time <= object.t) {
+    const struck = this.struck(index);
+    if (time <= struck) {
       this.painter.circle(g, { x, y, r, color, number, alpha });
       if (options.showApproachCircles !== false && !hidden) this.painter.approach(g, x, y, r * (1 + APPROACH_SCALE * (1 - clamp(appeared, 0, 1))), color, alpha * 0.9);
     } else {
-      const since = (time - object.t) / HIT_FADE_MS;
-      if (since < 1) this.painter.circle(g, { x, y, r: r * (1 + since * 0.35), color, number: 0, alpha: 1 - since });
+      const since = (time - struck) / HIT_FADE_MS;
+      const missed = this.hand?.play.playing && index >= this.hand.play.first && !this.hand.play.heads.has(index);
+      if (since < 1) this.painter.circle(g, { x, y, r: missed ? r : r * (1 + since * 0.35), color, number: 0, alpha: 1 - since });
     }
   }
 
@@ -506,24 +658,7 @@ export class Stage {
     const r = (this.options.cursorSize ?? 12) * CURSOR_SCALE * this.scale;
     const points = Array.from({ length: TRAIL_POINTS }, (_, step) => at(time - step * TRAIL_MS / TRAIL_POINTS * this.scene.rate));
     const color = this.options.cursorRainbow ? `hsl(${Math.round(time / 8) % 360} 100% 65%)` : WHITE;
-    this.trail(g, points, r * 0.86, color);
-    this.painter.cursor(g, points[0][0], points[0][1], r, { own: this.options.useSkinCursor === true, height: this.playfield.clientHeight, color });
-  }
-
-  /** One shape of many circles that get smaller, filled once: no beads, and no folds where the cursor turns. */
-  trail(g, points, r, color) {
-    g.save(); g.globalAlpha = 0.5; g.fillStyle = color; g.beginPath();
-    for (let index = 1; index < points.length; index += 1) {
-      const [[ax, ay], [bx, by]] = [points[index - 1], points[index]];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (r * TRAIL_SPACING)));
-      for (let step = 0; step < steps; step += 1) {
-        const share = step / steps;
-        const [x, y] = [ax + (bx - ax) * share, ay + (by - ay) * share];
-        const radius = r * (1 - (index - 1 + share) / (points.length - 1));
-        g.moveTo(x + radius, y); g.arc(x, y, radius, 0, TAU);
-      }
-    }
-    g.fill(); g.restore();
+    this.drawCursor(g, points, r, color);
   }
 
   cursorIndex(times, time) {

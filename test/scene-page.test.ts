@@ -61,18 +61,19 @@ test('the moment shown on its own lies inside a slider in the middle of the map'
 });
 
 /** A stage on canvases without a size that only count how often they are drawn. */
-function countingStage(): { stage: InstanceType<ScenePage['Stage']>; draws: () => number } {
+function countingStage(): { stage: InstanceType<ScenePage['Stage']>; draws: () => number; box: { bottom: number } } {
   let draws = 0;
   Object.assign(globalThis, {
     window: { matchMedia: () => ({ matches: false, addEventListener: () => undefined }), devicePixelRatio: 1 },
     requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined,
   });
-  const canvas = { clientWidth: 0, clientHeight: 0, addEventListener: () => undefined, getContext: () => ({ setTransform: () => undefined, clearRect: () => { draws += 1; } }) };
+  const box = { bottom: 900 };
+  const canvas = { clientWidth: 0, clientHeight: 0, getBoundingClientRect: () => box, addEventListener: () => undefined, getContext: () => ({ setTransform: () => undefined, clearRect: () => { draws += 1; } }) };
   const stage = new page.Stage(canvas, canvas);
   stage.show(scene([circle(1000), circle(2000)]), null);
   stage.play(1000);
   draws = 0;
-  return { stage, draws: () => draws };
+  return { stage, draws: () => draws, box };
 }
 
 test('the play is drawn about 60 times a second at most, and half as often while a render runs', () => {
@@ -97,6 +98,18 @@ test('the play stands still after a minute without a hand on the page and goes o
   assert.equal(stage.frame, 1);
   stage.tick(performance.now() + 20);
   assert.equal(draws(), 2);
+});
+
+test('nothing is drawn while the play is scrolled out of the window', () => {
+  const { stage, draws, box } = countingStage();
+  const start = performance.now();
+  box.bottom = 0;
+  stage.tick(start + 20); stage.tick(start + 40);
+  assert.equal(draws(), 0);
+  assert.equal(stage.frame, 1, 'it waits for the way back');
+  box.bottom = 200;
+  stage.tick(start + 60);
+  assert.equal(draws(), 1);
 });
 
 test('a preview goes over breaks, not over short pauses', () => {
