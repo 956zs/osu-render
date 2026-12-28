@@ -202,6 +202,12 @@ export class RenderDatabase {
       WHERE id = ? AND status NOT IN ('completed','failed','cancelled')`).run(now, now, now + limits.videoRetentionMs, id);
   }
 
+  /** Renders that have not started take over another encoder. */
+  replaceEncoder(from: string, to: string): void {
+    this.db.prepare(`UPDATE renders SET encoder = ?, updated_at = ?
+      WHERE encoder = ? AND status IN ('uploaded','resolving','downloading','queued')`).run(to, Date.now(), from);
+  }
+
   queuePosition(id: string): number | null {
     const current = this.getRender(id);
     if (!current || current.status !== 'queued') return null;

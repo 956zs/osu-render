@@ -102,7 +102,10 @@ const reporter = reportWebhookUrl ? new WebhookReporter({
     skipProbes: 'auto_report', focusRender, updateStatus: () => updater.checkLatest(),
   }),
 }) : undefined;
-const queue = new RenderQueue({ database, resolver, renderer, storage, reporter });
+const queue = new RenderQueue({
+  database, resolver, renderer, storage, reporter,
+  checkEncoder: async () => (await preflightState.refreshIfNeeded(true)).encoder,
+});
 for (const interrupted of database.recoverInterrupted()) {
   try { await queue.recover(interrupted); } catch { database.markFailed(interrupted.id, 'INVALID_REPLAY', 'Interrupted job could not be recovered.'); }
 }

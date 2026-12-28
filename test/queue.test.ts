@@ -241,3 +241,41 @@ test('stopping the service leaves the running render and its replay for the next
     assert.deepEqual(database.recoverInterrupted().map((row) => row.id), ['a']);
   });
 });
+
+test('after a failed render with a GPU encoder the encoder is tested again, and the waiting renders take the one that works', async () => {
+  const danser = gate();
+  let checks = 0;
+  const used: string[] = [];
+  await withQueue({
+    resolve: async () => undefined,
+    render: async (row) => {
+      used.push(row.encoder);
+      if (row.id !== 'a') return;
+      await danser.opened;
+    },
+    checkEncoder: async () => { checks += 1; return 'libx264'; },
+  }, async ({ upload, settle, database }) => {
+    await upload('a');
+    await upload('b');
+    await settle('b', 'queued');
+    danser.fail(new AppError('RENDER_FAILED', 'danser exited with code 1.', 500));
+    await settle('b', 'completed');
+    assert.deepEqual(used, ['h264_nvenc', 'libx264']);
+    assert.equal(database.getRender('a')?.encoder, 'h264_nvenc', 'the failed one says what it was rendered with');
+    assert.equal(checks, 1);
+  });
+});
+
+test('a failed encoder test or no working encoder leaves the waiting renders as they are', async () => {
+  for (const checkEncoder of [async () => 'unknown', async () => { throw new Error('no ffmpeg'); }]) {
+    await withQueue({
+      resolve: async () => undefined, checkEncoder,
+      render: async (row) => { if (row.id === 'a') throw new AppError('RENDER_STALLED', 'silent', 500); },
+    }, async ({ upload, settle, database }) => {
+      await upload('a');
+      await upload('b');
+      await settle('b', 'completed');
+      assert.equal(database.getRender('b')?.encoder, 'h264_nvenc');
+    });
+  }
+});

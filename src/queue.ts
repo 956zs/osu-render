@@ -7,6 +7,10 @@ import type { StorageManager } from './storage.js';
 import type { RenderFinishedEvent, RenderReporter, ReplayMetadata, RenderRow } from './types.js';
 import { log } from './logger.js';
 import { limits } from './config.js';
+import { isHardwareEncoder, isSupportedEncoder } from './encoders.js';
+
+/** danser failures that a broken encoder can cause. */
+const ENCODER_FAILURES: readonly string[] = ['RENDER_FAILED', 'RENDER_STALLED'];
 
 export class RenderQueue {
   private running = false;
@@ -21,6 +25,8 @@ export class RenderQueue {
     renderer: DanserRenderer;
     storage: StorageManager;
     reporter?: RenderReporter;
+    /** Tests the encoders again and answers the one that works, or "unknown". */
+    checkEncoder?: () => Promise<string>;
   }) {}
 
   private get database(): RenderDatabase { return this.dependencies.database; }
@@ -120,6 +126,17 @@ export class RenderQueue {
         ...renderStats(this.database.getRender(job.id)), ...debugError(error),
       });
       this.report(job.id, safe.code === 'RENDER_TIMEOUT' ? 'timeout' : 'failed');
+      if (ENCODER_FAILURES.includes(safe.code) && isSupportedEncoder(job.encoder) && isHardwareEncoder(job.encoder)) await this.recheckEncoder(job.encoder);
+    }
+  }
+
+  /** A GPU encoder can stop working while the service runs (a driver update): the renders behind must not fail with it. */
+  private async recheckEncoder(used: string): Promise<void> {
+    try {
+      const encoder = await this.dependencies.checkEncoder?.();
+      if (encoder && encoder !== 'unknown' && encoder !== used) this.database.replaceEncoder(used, encoder);
+    } catch (error) {
+      log('warn', 'encoder_check_failed', { component: 'worker', encoder: used, ...debugError(error) });
     }
   }
 
