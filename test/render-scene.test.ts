@@ -10,7 +10,7 @@ import { readRenderScene } from '../src/render-scene.js';
 import type { RenderRow } from '../src/types.js';
 import { CHECKSUM, OSU, PNG, REPLAY_INPUT, WAV, buildReplay } from './scene-files.js';
 
-const LIMITS = { maxOsuBytes: 1 << 20, maxObjects: 100, maxReplayInputBytes: 1 << 20, maxImageBytes: 1 << 20 };
+const LIMITS = { maxOsuBytes: 1 << 20, maxObjects: 100, maxReplayInputBytes: 1 << 20, maxReplayFrames: 1000, maxImageBytes: 1 << 20 };
 const ID = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
 const auth = settings.authToken ? { authorization: `Bearer ${settings.authToken}` } : {};

@@ -122,20 +122,26 @@ export function parseReplayBuffer(data: Buffer): ReplayMetadata {
 }
 
 /** Result and cursor of a replay; throws when its input data is damaged or unpacks to more than `maxInputBytes`. */
-export function parseReplayPlay(data: Buffer, maxInputBytes: number): ReplayPlay {
+export function parseReplayPlay(data: Buffer, maxInputBytes: number, maxFrames: number): ReplayPlay {
   const { metadata, accuracy, input } = parseBuffer(data);
   return {
     score: metadata.score, accuracy, maxCombo: metadata.maxCombo,
-    cursor: parseCursor(decodeLzma(input, maxInputBytes).toString('latin1')),
+    cursor: parseCursor(decodeLzma(input, maxInputBytes).toString('latin1'), maxFrames),
   };
 }
 
-/** Frames are "ms since the last frame|x|y|keys,". The seed at the end and the jumps before the song are not movement. */
-export function parseCursor(text: string): ReplayPlay['cursor'] {
+/**
+ * Frames are "ms since the last frame|x|y|keys,". The seed at the end and the jumps before the song are not movement.
+ * What comes after `maxFrames` frames is left out.
+ */
+export function parseCursor(text: string, maxFrames: number): ReplayPlay['cursor'] {
   const cursor: ReplayPlay['cursor'] = { t: [], x: [], y: [] };
   let time = 0;
-  for (const frame of text.split(',')) {
-    const [delta, x, y] = frame.split('|', 3).map(Number);
+  for (let frame = 0, from = 0; frame < maxFrames && from < text.length; frame += 1) {
+    const comma = text.indexOf(',', from);
+    const end = comma < 0 ? text.length : comma;
+    const [delta, x, y] = text.slice(from, end).split('|', 3).map(Number);
+    from = end + 1;
     if (!Number.isFinite(delta) || !Number.isFinite(x) || !Number.isFinite(y) || delta === SEED_FRAME) continue;
     time += delta;
     if (y <= PARKED_CURSOR_Y || time < (cursor.t.at(-1) ?? Number.NEGATIVE_INFINITY)) continue;

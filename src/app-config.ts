@@ -54,8 +54,8 @@ export interface AppConfig {
   /** Attempts per mirror on connection errors, the pause between them, the TCP+TLS connect limit and one download's limit. */
   mirrors: { fallback: readonly string[]; attempts: number; connectTimeoutMs: number; retryDelayMs: number; downloadTimeoutMs: number };
   preview: { ttlSeconds: number };
-  /** Limits of what the page draws from: .osu file, objects of one map, unpacked replay input, background and skin pictures. */
-  scene: { maxOsuBytes: number; maxObjects: number; maxReplayInputBytes: number; maxImageBytes: number };
+  /** Limits of what the page draws from: .osu file, objects of one map, unpacked replay input and its frames, background and skin pictures. */
+  scene: { maxOsuBytes: number; maxObjects: number; maxReplayInputBytes: number; maxReplayFrames: number; maxImageBytes: number };
   /** Pictures of maps that are no longer on this disk, from osu!'s cover service (`{id}` = beatmapset id). */
   covers: { enabled: boolean; urls: { band: string; page: string }; timeoutMs: number; maxBytes: number; retryAfterMs: number };
   /** Plugins: time limits of a video stage and of an available() check, and how long availability is cached. */
@@ -110,7 +110,7 @@ export function validateAppConfig(value: unknown): AppConfig {
   const localSongs = object(root.localSongs, 'localSongs', ['autoDetect', 'maxFiles', 'progressEvery']);
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
   const preview = object(root.preview, 'preview', ['ttlSeconds']);
-  const scene = object(root.scene, 'scene', ['maxOsuBytes', 'maxObjects', 'maxReplayInputBytes', 'maxImageBytes']);
+  const scene = object(root.scene, 'scene', ['maxOsuBytes', 'maxObjects', 'maxReplayInputBytes', 'maxReplayFrames', 'maxImageBytes']);
   const covers = object(root.covers, 'covers', ['enabled', 'urls', 'timeoutMs', 'maxBytes', 'retryAfterMs']);
   const coverUrls = object(covers.urls, 'covers.urls', ['band', 'page']);
   const plugins = object(root.plugins, 'plugins', ['stageTimeoutMs', 'availableTimeoutMs', 'availabilityTtlMs']);
@@ -200,6 +200,7 @@ export function validateAppConfig(value: unknown): AppConfig {
       maxOsuBytes: integer(scene.maxOsuBytes, 'scene.maxOsuBytes', 1),
       maxObjects: integer(scene.maxObjects, 'scene.maxObjects', 1),
       maxReplayInputBytes: integer(scene.maxReplayInputBytes, 'scene.maxReplayInputBytes', 1),
+      maxReplayFrames: integer(scene.maxReplayFrames, 'scene.maxReplayFrames', 1),
       maxImageBytes: integer(scene.maxImageBytes, 'scene.maxImageBytes', 1),
     },
     covers: {

@@ -20,6 +20,7 @@ export interface SceneLimits {
   readonly maxOsuBytes: number;
   readonly maxObjects: number;
   readonly maxReplayInputBytes: number;
+  readonly maxReplayFrames: number;
   readonly maxImageBytes: number;
 }
 
@@ -41,7 +42,7 @@ export async function readRenderScene(row: SceneRow, sources: SceneSources, limi
     ...parseBeatmapScene(text, mods, limits.maxObjects), mods,
     timeline: await readTimeline(text, row, sources.danserSettingsPath),
     background: await findBackground(file, text) !== null,
-    play: await readFile(row.replay_path).then((data) => parseReplayPlay(data, limits.maxReplayInputBytes)).catch(() => null),
+    play: await readFile(row.replay_path).then((data) => parseReplayPlay(data, limits.maxReplayInputBytes, limits.maxReplayFrames)).catch(() => null),
   };
 }
 

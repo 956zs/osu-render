@@ -3,6 +3,8 @@ import test from 'node:test';
 import { parseCursor, parseReplayBuffer, parseReplayPlay } from '../src/replay.js';
 import { REPLAY_INPUT, buildReplay } from './scene-files.js';
 
+const MAX_FRAMES = 1000;
+
 test('parses stable replay metadata', () => {
   const replay = parseReplayBuffer(buildReplay());
   assert.equal(replay.playMode, 0);
@@ -18,22 +20,28 @@ test('preserves unsupported mode for boundary validation', () => {
 });
 
 test('reads result and cursor of a play', () => {
-  const play = parseReplayPlay(buildReplay({ counts: [90, 6, 2, 11, 3, 2], input: REPLAY_INPUT }), 1024);
+  const play = parseReplayPlay(buildReplay({ counts: [90, 6, 2, 11, 3, 2], input: REPLAY_INPUT }), 1024, MAX_FRAMES);
   assert.equal(play.score, 123456);
   assert.equal(play.maxCombo, 321);
   // Gekis and katus are already counted among the 300s and 100s.
   assert.equal(play.accuracy, (90 * 300 + 6 * 100 + 2 * 50) / (100 * 300));
   assert.deepEqual(play.cursor, { t: [15, 31], x: [101, 110], y: [200, 210] });
-  assert.equal(parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 1024).accuracy, 0);
+  assert.equal(parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 1024, MAX_FRAMES).accuracy, 0);
 });
 
 test('a play with damaged or oversized input throws', () => {
-  assert.throws(() => parseReplayPlay(buildReplay(), 1024), /LZMA/);
-  assert.throws(() => parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 10), /too large/);
-  assert.throws(() => parseReplayPlay(Buffer.alloc(3), 1024));
+  assert.throws(() => parseReplayPlay(buildReplay(), 1024, MAX_FRAMES), /LZMA/);
+  assert.throws(() => parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 10, MAX_FRAMES), /too large/);
+  assert.throws(() => parseReplayPlay(Buffer.alloc(3), 1024, MAX_FRAMES));
 });
 
 test('the cursor skips parked positions, jumps back in time, the seed and junk', () => {
-  assert.deepEqual(parseCursor('5|1|2|0,x|y,10|3|4|0,-3|5|6|0,,1|7|8|0,-12345|0|0|99,'), { t: [5, 15], x: [1, 3], y: [2, 4] });
-  assert.deepEqual(parseCursor(''), { t: [], x: [], y: [] });
+  assert.deepEqual(parseCursor('5|1|2|0,x|y,10|3|4|0,-3|5|6|0,,1|7|8|0,-12345|0|0|99,', MAX_FRAMES), { t: [5, 15], x: [1, 3], y: [2, 4] });
+  assert.deepEqual(parseCursor('', MAX_FRAMES), { t: [], x: [], y: [] });
+  assert.deepEqual(parseCursor('5|1|2|0,10|3|4|0', MAX_FRAMES), { t: [5, 15], x: [1, 3], y: [2, 4] }, 'no comma at the end');
+});
+
+test('the cursor stops at the frame limit, whatever the frames hold', () => {
+  assert.deepEqual(parseCursor('5|1|2|0,10|3|4|0,10|5|6|0,', 2), { t: [5, 15], x: [1, 3], y: [2, 4] });
+  assert.deepEqual(parseCursor(',,5|1|2|0,', 2), { t: [], x: [], y: [] });
 });
