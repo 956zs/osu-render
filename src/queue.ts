@@ -10,6 +10,7 @@ import { limits } from './config.js';
 
 export class RenderQueue {
   private running = false;
+  private stopping = false;
   private currentJobId: string | null = null;
   /** Speed and ETA of rendering jobs; memory only, dropped when the render ends. */
   private readonly stats = new Map<string, ProgressDetail>();
@@ -29,6 +30,14 @@ export class RenderQueue {
 
   start(): void {
     void this.pump();
+  }
+
+  /**
+   * The service is about to exit, and whatever danser does now is not the render's fault: the unfinished rows stay
+   * as they are, with their replays, so that the next start picks them up (recoverInterrupted).
+   */
+  stop(): void {
+    this.stopping = true;
   }
 
   async enqueue(id: string, replay: ReplayMetadata): Promise<void> {
@@ -63,7 +72,7 @@ export class RenderQueue {
     if (this.running) return;
     this.running = true;
     try {
-      while (true) {
+      while (!this.stopping) {
         const next = this.database.nextQueued();
         if (!next) return;
         await this.process(next);
@@ -100,6 +109,7 @@ export class RenderQueue {
       });
       this.report(job.id, 'completed');
     } catch (error) {
+      if (this.stopping) return;
       this.stats.delete(job.id);
       if (this.database.getRender(job.id)?.status === 'cancelled') return;
       const safe = publicError(error);
@@ -122,7 +132,7 @@ export class RenderQueue {
       this.database.updateBeatmap(id, resolved.metadata);
       this.database.setStatus(id, 'queued');
     } catch (error) {
-      if (this.database.getRender(id)?.status === 'cancelled') return;
+      if (this.stopping || this.database.getRender(id)?.status === 'cancelled') return;
       const safe = publicError(error);
       this.database.markFailed(id, safe.code, safe.publicMessage, internalErrorDetail(error));
       await removeReplay(this.database.getRender(id));

@@ -139,6 +139,8 @@ if (appConfig.update.enabled && appConfig.update.checkOnStartup) {
 async function shutdown(signal: string, exitCode = 0): Promise<void> {
   log('info', 'service_stopping', { component: 'server', signal });
   clearInterval(cleanupTimer);
+  // First of all: systemd and Ctrl+C end danser at the same moment.
+  queue.stop();
   await app.close();
   database.close();
   process.exit(exitCode);

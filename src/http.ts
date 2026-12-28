@@ -80,7 +80,10 @@ export interface HttpDependencies {
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
   // Only a reverse proxy on this machine may name the client (X-Forwarded-For).
-  const app = Fastify({ logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024, trustProxy: 'loopback' });
+  // A paused video keeps its transfer open for as long as it likes: closing the server does not wait for it.
+  const app = Fastify({
+    logger: false, bodyLimit: limits.maxOsrBytes + 1024 * 1024, trustProxy: 'loopback', forceCloseConnections: true,
+  });
   await app.register(multipart, {
     limits: { fileSize: limits.maxOsrBytes, files: 1, fields: 1, fieldSize: 4096, parts: 2 },
     throwFileSizeLimit: true,

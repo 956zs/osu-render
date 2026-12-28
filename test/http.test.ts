@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { createConnection, type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -181,4 +182,37 @@ test('lists installed plugins for the settings UI', async () => {
   await withServer(async (app) => {
     assert.deepEqual((await app.inject({ method: 'GET', url: '/api/plugins', headers: auth })).json(), { apiVersion: 1, plugins: [] });
   });
+});
+
+test('closing the server does not wait for a video someone left half loaded', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-http-close-'));
+  const video = path.join(directory, 'long.mp4');
+  await writeFile(video, '');
+  await truncate(video, 64 * 1024 ** 2);
+  const id = '11111111-2222-4333-8444-555555555555';
+  let client: Socket | undefined;
+  try {
+    await withServer(async (app) => {
+      await app.listen({ host: '127.0.0.1', port: 0 });
+      const { port } = app.server.address() as AddressInfo;
+      client = await new Promise<Socket>((resolve, reject) => {
+        const socket = createConnection({ host: '127.0.0.1', port }, () => {
+          socket.write([`GET /api/renders/${id}/video HTTP/1.1`, 'Host: 127.0.0.1', ...Object.entries(auth).map(([key, value]) => `${key}: ${value}`), '', ''].join('\r\n'));
+        });
+        // The first bytes have arrived; from here on nobody reads.
+        socket.once('data', () => { socket.pause(); resolve(socket); }).once('error', reject);
+      });
+      client.on('error', () => undefined);
+      const closed = app.close().then(() => 'closed');
+      const late = new Promise((resolve) => { setTimeout(resolve, 3000, 'still waiting').unref(); });
+      const result = await Promise.race([closed, late]);
+      client.destroy();
+      assert.equal(result, 'closed');
+    }, false, undefined, {
+      database: { getRender: () => ({ id, status: 'completed', video_path: video, files_deleted_at: null }) } as unknown as HttpDependencies['database'],
+    });
+  } finally {
+    client?.destroy();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

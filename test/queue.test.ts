@@ -223,3 +223,21 @@ test('a waiting render starts when the one before it fails or is cancelled witho
     });
   }
 });
+
+test('stopping the service leaves the running render and its replay for the next start', async () => {
+  const danser = gate();
+  await withQueue({ resolve: async () => undefined, render: () => danser.opened }, async ({ queue, database, upload, settle, rendered, events }) => {
+    const replay = await upload('a');
+    await upload('b');
+    await settle('a', 'rendering');
+    await settle('b', 'queued');
+    queue.stop();
+    danser.fail(new AppError('RENDER_FAILED', 'danser exited with signal SIGTERM.', 500));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(['a', 'b'].map((id) => database.getRender(id)?.status), ['rendering', 'queued']);
+    await access(replay);
+    assert.deepEqual(rendered, ['a'], 'nothing new is started');
+    assert.deepEqual(events, []);
+    assert.deepEqual(database.recoverInterrupted().map((row) => row.id), ['a']);
+  });
+});
