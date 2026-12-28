@@ -6,7 +6,7 @@ import { danserLeadIn, danserTimeline, parseOsuTiming, type Timeline } from './d
 import { AppError } from './errors.js';
 import { findInside, readImage, type ImageFile } from './image-file.js';
 import { parseRenderOptions } from './render-options.js';
-import { parseReplayPlay, type ReplayPlay } from './replay.js';
+import { parseModSettings, parseReplayPlay, type ModSettings, type ReplayPlay } from './replay.js';
 import type { RenderRow } from './types.js';
 
 export interface SceneSources {
@@ -38,11 +38,14 @@ type SceneRow = Pick<RenderRow, 'beatmap_checksum' | 'mods' | 'options_json' | '
 export async function readRenderScene(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<RenderScene> {
   const { file, text } = await readMap(row, sources, limits);
   const mods = row.mods ?? '';
+  const replay = await readFile(row.replay_path).catch(() => null);
+  const modSettings = replay && attempt(() => parseModSettings(replay));
   return {
-    ...parseBeatmapScene(text, mods, limits.maxObjects), mods,
-    timeline: await readTimeline(text, row, sources.danserSettingsPath),
+    ...parseBeatmapScene(text, mods, limits.maxObjects, modSettings), mods,
+    // Damaged settings: danser's speed is unknown, and a wrong timeline is worse than none.
+    timeline: modSettings === undefined ? null : await readTimeline(text, row, modSettings, sources.danserSettingsPath),
     background: await findBackground(file, text) !== null,
-    play: await readFile(row.replay_path).then((data) => parseReplayPlay(data, limits.maxReplayInputBytes, limits.maxReplayFrames)).catch(() => null),
+    play: (replay && attempt(() => parseReplayPlay(replay, limits.maxReplayInputBytes, limits.maxReplayFrames))) ?? null,
   };
 }
 
@@ -67,11 +70,16 @@ async function findBackground(osuFile: string, text: string): Promise<string | n
   return name ? findInside(path.dirname(osuFile), name) : null;
 }
 
-async function readTimeline(text: string, row: SceneRow, settingsPath: string | undefined): Promise<Timeline | null> {
+/** Undefined when `read` throws. */
+function attempt<T>(read: () => T): T | undefined {
+  try { return read(); } catch { return undefined; }
+}
+
+async function readTimeline(text: string, row: SceneRow, modSettings: ModSettings | null, settingsPath: string | undefined): Promise<Timeline | null> {
   try {
     const settings: unknown = settingsPath ? JSON.parse(await readFile(settingsPath, 'utf8')) : {};
     return danserTimeline({
-      timing: parseOsuTiming(text), mods: row.mods ?? '',
+      timing: parseOsuTiming(text), mods: row.mods ?? '', modSettings,
       quickstart: parseRenderOptions(row.options_json).skipIntro, ...danserLeadIn(settings),
     });
   } catch { return null; }

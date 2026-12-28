@@ -8,7 +8,7 @@ import { createHttpServer, type HttpDependencies } from '../src/http.js';
 import { DEFAULT_RENDER_OPTIONS } from '../src/render-options.js';
 import { readRenderScene } from '../src/render-scene.js';
 import type { RenderRow } from '../src/types.js';
-import { CHECKSUM, OSU, PNG, REPLAY_INPUT, WAV, buildReplay } from './scene-files.js';
+import { CHECKSUM, OSU, PNG, REPLAY_INPUT, SCORE_INFO, WAV, buildReplay } from './scene-files.js';
 
 const LIMITS = { maxOsuBytes: 1 << 20, maxObjects: 100, maxReplayInputBytes: 1 << 20, maxReplayFrames: 1000, maxImageBytes: 1 << 20 };
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -56,6 +56,20 @@ test('puts map, replay and timeline of a render together', async () => {
     assert.equal(scene.play?.accuracy, (9 * 300 + 100) / 3000);
     // Skip intro: the video starts shortly before the first object.
     assert.ok(scene.timeline && scene.timeline.startMs > 0 && scene.timeline.startMs < 3000);
+  });
+});
+
+test('draws an osu!lazer replay at the speed and with the circles the player set', async () => {
+  await withFiles(async ({ map, row }) => {
+    const read = async (scoreInfo: Buffer) => {
+      await writeFile(row.replay_path, buildReplay({ input: REPLAY_INPUT, scoreInfo }));
+      return readRenderScene({ ...row, mods: 'DT' }, { findBeatmapFile: async () => map }, LIMITS);
+    };
+    const scene = await read(SCORE_INFO.adjusted);
+    assert.deepEqual([scene.rate, scene.timeline?.rate, scene.preempt, scene.radius], [1.2, 1.2, 375, 45.44]);
+    const damaged = await read(Buffer.alloc(40, 1));
+    assert.equal(damaged.timeline, null);
+    assert.deepEqual(damaged.play?.cursor.t, [15, 31]);
   });
 });
 

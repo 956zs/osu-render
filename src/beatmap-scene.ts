@@ -2,7 +2,8 @@
  * Reads what the page needs to draw a beatmap (circles, sliders, spinners, combo colours and the background's file
  * name) out of a .osu file. Pure: text in, plain data out. A drawing aid, not a gameplay simulation.
  */
-import { modsRate, preemptMs } from './danser-timeline.js';
+import { modsRate, preemptMs, withMods } from './danser-timeline.js';
+import type { ModSettings } from './replay.js';
 
 export const PLAYFIELD_WIDTH = 512;
 export const PLAYFIELD_HEIGHT = 384;
@@ -54,7 +55,7 @@ interface TimingPoint { time: number; beatMs: number; velocity: number }
 
 interface Sections { [name: string]: string[] }
 
-export function parseBeatmapScene(text: string, mods: string, maxObjects: number): BeatmapScene {
+export function parseBeatmapScene(text: string, mods: string, maxObjects: number, modSettings: ModSettings | null = null): BeatmapScene {
   const sections = readSections(text);
   const difficulty = readPairs(sections.Difficulty);
   const setting = (key: string, fallback: number): number => {
@@ -93,9 +94,9 @@ export function parseBeatmapScene(text: string, mods: string, maxObjects: number
     } else objects.push({ kind: 'circle', ...base, end: base.t });
   }
   return {
-    radius: circleRadius(clamp(setting('CircleSize', 5), 0, 10), mods),
-    preempt: preemptMs(clamp(setting('ApproachRate', overall), 0, 10), mods),
-    rate: modsRate(mods),
+    radius: circleRadius(clamp(setting('CircleSize', 5), 0, 10), mods, modSettings?.circleSize),
+    preempt: preemptMs(clamp(setting('ApproachRate', overall), 0, 10), mods, modSettings?.approachRate),
+    rate: modSettings?.rate ?? modsRate(mods),
     colors: readColors(sections.Colours ?? sections.Colors ?? []),
     objects, truncated: objects.length >= maxObjects && lines.length > maxObjects,
   };
@@ -111,12 +112,9 @@ export function backgroundName(text: string): string | null {
   return null;
 }
 
-/** Circle radius in osu! pixels: CS with HR (×1.3, max 10) or EZ (÷2). */
-export function circleRadius(circleSize: number, mods: string): number {
-  let size = circleSize;
-  if (mods.includes('HR')) size = Math.min(size * 1.3, 10);
-  if (mods.includes('EZ')) size /= 2;
-  return Math.round((54.4 - 4.48 * size) * 100) / 100;
+/** Circle radius in osu! pixels: CS with HR (×1.3) or EZ. */
+export function circleRadius(circleSize: number, mods: string, own?: number | null): number {
+  return Math.round((54.4 - 4.48 * withMods(circleSize, mods, 1.3, own)) * 100) / 100;
 }
 
 /** `rgb` triples of a [Colours] section, Combo1 first, as #rrggbb. */
