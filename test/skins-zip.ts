@@ -1,7 +1,7 @@
 import { crc32 } from 'node:zlib';
 
 /** Builds a stored (uncompressed) zip in memory, like test/archive.test.ts. */
-export function storeZip(entries: Array<{ name: string; data?: string }>): Buffer {
+export function storeZip(entries: Array<{ name: string; data?: string; mode?: number }>): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
@@ -27,6 +27,7 @@ export function storeZip(entries: Array<{ name: string; data?: string }>): Buffe
     header.writeUInt32LE(data.length, 20);
     header.writeUInt32LE(data.length, 24);
     header.writeUInt16LE(name.length, 28);
+    header.writeUInt32LE((entry.mode ?? 0) * 2 ** 16, 38);
     header.writeUInt32LE(offset, 42);
     central.push(header, name);
     offset += local.length + name.length + data.length;

@@ -1,8 +1,9 @@
-import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { settings } from '../config.js';
 import { extractOsz } from '../archive.js';
+import { renameWithRetry } from '../platform.js';
 import { readManifest } from './loader.js';
 import { MANIFEST_FILE, PLUGIN_ID_PATTERN, supportsPlatform } from './manifest.js';
 
@@ -69,15 +70,19 @@ async function pluginRoot(root: string): Promise<string> {
   throw new Error(`no ${MANIFEST_FILE} at the top of the plugin (or inside its only folder)`);
 }
 
-export async function install(dir: string, source: string, force: boolean, out: (line: string) => void): Promise<number> {
+export async function install(
+  dir: string, source: string, force: boolean, out: (line: string) => void, move: (from: string, to: string) => Promise<void> = renameWithRetry,
+): Promise<number> {
   await mkdir(dir, { recursive: true });
   const staging = path.join(dir, `.staging-${randomUUID()}`);
+  const previous = path.join(dir, `.previous-${randomUUID()}`);
+  const leftovers = [staging];
   try {
     const info = await stat(source);
     if (info.isDirectory()) {
       await cp(source, staging, { recursive: true, errorOnExist: true, filter: (file) => !path.basename(file).startsWith('.git') });
     } else if (source.toLowerCase().endsWith('.zip')) {
-      await extractOsz(source, staging, ZIP_LIMITS);
+      await extractOsz(source, staging, ZIP_LIMITS, { keepExecutable: true });
     } else {
       throw new Error('give a plugin folder or a .zip');
     }
@@ -85,11 +90,14 @@ export async function install(dir: string, source: string, force: boolean, out: 
     const manifest = await readManifest(root);
     if (!(await isFile(path.resolve(root, ...manifest.entry.split('/'))))) throw new Error(`the entry ${manifest.entry} is missing`);
     const target = path.join(dir, manifest.id);
-    if (await exists(target)) {
-      if (!force) throw new Error(`${manifest.id} is already installed; use --force to replace it`);
-      await rm(target, { recursive: true, force: true });
+    const replaces = await exists(target);
+    if (replaces && !force) throw new Error(`${manifest.id} is already installed; use --force to replace it`);
+    if (replaces) await move(target, previous);
+    try { await move(root, target); } catch (error) {
+      if (replaces) await move(previous, target);
+      throw error;
     }
-    await rename(root, target);
+    leftovers.push(previous); // only now: until here it is the one version that works
     out(`installed ${manifest.id} ${manifest.version} into ${target}`);
     if (!supportsPlatform(manifest, process.platform)) out(`note: ${manifest.id} does not run on ${process.platform}`);
     out('restart osu-render to load it');
@@ -98,7 +106,8 @@ export async function install(dir: string, source: string, force: boolean, out: 
     out(`install failed: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    // A tool of the old version may still be open on Windows; what is left of it is out of the way.
+    for (const folder of leftovers) await rm(folder, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

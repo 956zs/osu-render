@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -353,6 +353,47 @@ test('plugin CLI installs from a folder or zip, refuses to overwrite without --f
     assert.equal(await remove(plugins, 'demo', out), 1);
     assert.equal(await remove(plugins, '../escape', out), 1);
     assert.deepEqual((await readdir(plugins)).sort(), ['junk', 'zipped']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('plugin CLI: programs in a zip stay programs, other files do not become any', { skip: process.platform === 'win32' }, async () => {
+  const root = await tempDir('mode');
+  try {
+    const zip = path.join(root, 'tool.zip');
+    await writeFile(zip, storeZip([
+      { name: 'plugin.json', data: JSON.stringify({ ...MANIFEST, id: 'tool' }), mode: 0o100644 },
+      { name: 'index.mjs', data: 'export async function videoStage() {}' },
+      { name: 'bin/draw', data: '#!/bin/sh\n', mode: 0o100775 },
+    ]));
+    assert.equal(await install(path.join(root, 'installed'), zip, false, () => undefined), 0);
+    const mode = async (file: string): Promise<number> => (await stat(path.join(root, 'installed', 'tool', file))).mode & 0o111;
+    assert.notEqual(await mode('bin/draw'), 0);
+    assert.deepEqual([await mode('plugin.json'), await mode('index.mjs')], [0, 0]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('plugin CLI: when the new version cannot be put in place, the old one stays', async () => {
+  const root = await tempDir('force');
+  const lines: string[] = [];
+  try {
+    const plugins = path.join(root, 'installed');
+    const source = (version: string): Promise<string> => writePlugin(path.join(root, version), 'demo', `// ${version}`, { version });
+    assert.equal(await install(plugins, await source('1.0.0'), false, () => undefined), 0);
+    const locked = async (from: string, to: string): Promise<void> => {
+      if (path.basename(from).startsWith('.staging-')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      await rename(from, to);
+    };
+    assert.equal(await install(plugins, await source('2.0.0'), true, (line) => { lines.push(line); }, locked), 1);
+    assert.match(lines.join('\n'), /install failed: EBUSY/);
+    assert.deepEqual(await readdir(plugins), ['demo'], 'nothing else is left');
+    assert.equal(await readFile(path.join(plugins, 'demo', 'index.mjs'), 'utf8'), '// 1.0.0');
+    assert.equal(await install(plugins, await source('2.0.0'), true, () => undefined), 0);
+    assert.equal(await readFile(path.join(plugins, 'demo', 'index.mjs'), 'utf8'), '// 2.0.0');
+    assert.deepEqual(await readdir(plugins), ['demo']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

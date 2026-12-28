@@ -61,9 +61,13 @@ export function validateArchiveEntryName(fileName: string): string {
   return segments.join('/');
 }
 
+/** 0 in a zip made on Windows. */
+function unixMode(entry: Entry): number {
+  return (entry.externalFileAttributes >>> 16) & 0xffff;
+}
+
 function assertRegularEntry(entry: Entry): void {
-  const unixMode = (entry.externalFileAttributes >>> 16) & 0xffff;
-  const fileType = unixMode & 0o170000;
+  const fileType = unixMode(entry) & 0o170000;
   if (fileType !== 0 && fileType !== 0o100000 && fileType !== 0o040000) {
     throw new Error('archive contains a non-regular file');
   }
@@ -89,7 +93,8 @@ async function assertInsideRoot(root: string, target: string): Promise<void> {
   if (!isInside(root, await realpath(path.dirname(target)))) throw new Error('archive escaped extraction root');
 }
 
-export async function extractOsz(input: string, output: string, limits: ArchiveLimits): Promise<void> {
+/** `keepExecutable`: files the zip marks as programs (zips made on Linux and macOS do) stay programs. */
+export async function extractOsz(input: string, output: string, limits: ArchiveLimits, options: { keepExecutable?: boolean } = {}): Promise<void> {
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   const root = await realpath(output);
@@ -113,7 +118,8 @@ export async function extractOsz(input: string, output: string, limits: ArchiveL
       if (kind === 'directory') { await mkdir(target, { recursive: true }); continue; }
       await mkdir(path.dirname(target), { recursive: true });
       await assertInsideRoot(root, target);
-      await pipeline(await openEntry(zip, entry), createWriteStream(target, { flags: 'wx', mode: 0o644 }));
+      const program = options.keepExecutable === true && (unixMode(entry) & 0o100) !== 0;
+      await pipeline(await openEntry(zip, entry), createWriteStream(target, { flags: 'wx', mode: program ? 0o755 : 0o644 }));
     }
   } catch (error) {
     zip.close();

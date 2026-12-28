@@ -27,6 +27,9 @@ npm run plugin -- install path/to/plugin.zip --force   # replace an installed ve
 npm run plugin -- remove <id>
 ```
 
+Programs inside a zip stay executable when the zip says so, as zips made on Linux and macOS do. A zip made on
+Windows does not: for a plugin with programs for Linux or macOS, make it there or install the folder.
+
 On the Windows portable zip, run the same from the osu-render folder as `node dist\src\plugin-cli.js list` (and
 so on). Plugins live in `PLUGINS_DIR` (default `<DATA_DIR>/plugins`, one folder per plugin id). **Restart
 osu-render after installing or removing a plugin.** The startup log line `plugins_loaded` lists what loaded.
