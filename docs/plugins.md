@@ -158,7 +158,7 @@ await ctx.utils.encodeVideo({
 
 danser's video starts some time before the map: frame 0 shows song time (beatmap ms, the clock of `.osr` frames)
 `startMs`; the first `prerollMs` of video run at speed 1, then the song clock runs at `rate` (1.5 with DT/NC, 0.75
-with HT):
+with HT, or the speed the player set in osu!lazer):
 
 ```
 song(v) = startMs + v                                   for v < prerollMs
@@ -168,9 +168,9 @@ song(v) = startMs + prerollMs + (v − prerollMs) · rate  after
 osu-render derives it from the settings it runs danser with (danser-go 0.12 record mode): the clock starts at
 `startPointE − LeadInHold − seizure warning − 1 s` (record mode forces LeadInTime 0; "skip intro" = `-quickstart`
 also sets LeadInHold 0), runs at speed 1 until `startPointE` (= first object − preempt when skipping and that is
-> 0, else −preempt; preempt from AR with HR/EZ, rounded through float32 like danser), then at the mod rate; frame
-0 is taken after the first 1 ms step; maps older than format v5 are 24 ms late. Checked on real renders against
-danser's own key overlay: presses land on the predicted frame or the next one.
+> 0, else −preempt; preempt from AR with HR/EZ or the AR set with Difficulty Adjust in osu!lazer, rounded through
+float32 like danser), then at the mod rate; frame 0 is taken after the first 1 ms step; maps older than format v5
+are 24 ms late. Checked on real renders against danser's own key overlay: presses land on the predicted frame or the next one.
 
 ## Versioning
 

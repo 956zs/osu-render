@@ -6,6 +6,8 @@ import type { ReplayMetadata } from './types.js';
 const CHECKSUM = /^[a-f0-9]{32}$/i;
 /** Time delta of the frame that holds the random seed. */
 const SEED_FRAME = -12345;
+/** osu!lazer keeps a small JSON with the mods and the hit counts at the end of a replay. */
+const SCORE_INFO_BYTES_MAX = 256 * 1024;
 /** osu! parks the cursor at y = -500 until the player has control. */
 const PARKED_CURSOR_Y = -500;
 const MODS: Array<[number, string]> = [
@@ -31,6 +33,7 @@ class BinaryReader {
   uint16(): number { this.ensure(2); const value = this.data.readUInt16LE(this.offset); this.offset += 2; return value; }
   int32(): number { this.ensure(4); const value = this.data.readInt32LE(this.offset); this.offset += 4; return value; }
   int64(): bigint { this.ensure(8); const value = this.data.readBigInt64LE(this.offset); this.offset += 8; return value; }
+  rest(): Buffer { return this.data.subarray(this.offset); }
   bytes(size: number): Buffer { this.ensure(size); const value = this.data.subarray(this.offset, this.offset + size); this.offset += size; return value; }
 
   osuString(): string {
@@ -63,7 +66,11 @@ export interface ReplayPlay {
   cursor: { t: number[]; x: number[]; y: number[] };
 }
 
-interface ParsedReplay { metadata: ReplayMetadata; accuracy: number; input: Buffer }
+/** Speed and difficulty a player set in osu!lazer, where a mod is more than on or off. Null: as map and mods say. */
+export interface ModSettings { rate: number; approachRate: number | null; circleSize: number | null }
+
+/** `rest` is what follows the input data: the online score id and, from osu!lazer, its score info. */
+interface ParsedReplay { metadata: ReplayMetadata; accuracy: number; input: Buffer; rest: Buffer }
 
 function parseBuffer(data: Buffer): ParsedReplay {
   try {
@@ -98,7 +105,7 @@ function parseBuffer(data: Buffer): ParsedReplay {
         timestamp: fileTimeToUnixMs(ticks), compressedReplayBytes,
       },
       accuracy: objects > 0 ? (great * 300 + ok * 100 + meh * 50) / (objects * 300) : 0,
-      input,
+      input, rest: reader.rest(),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'invalid replay';
@@ -128,6 +135,39 @@ export function parseReplayPlay(data: Buffer, maxInputBytes: number, maxFrames: 
     score: metadata.score, accuracy, maxCombo: metadata.maxCombo,
     cursor: parseCursor(decodeLzma(input, maxInputBytes).toString('latin1'), maxFrames),
   };
+}
+
+/**
+ * Mod settings of an osu!lazer replay, read as danser reads them: the last speed mod counts, a list of mods without one
+ * plays at normal speed, unknown mods change nothing. Null when the replay has no such list; throws when it is damaged.
+ */
+export function parseModSettings(data: Buffer): ModSettings | null {
+  const reader = new BinaryReader(parseBuffer(data).rest);
+  if (reader.rest().length < 12) return null; // score id and length; replays of osu!stable end here
+  reader.int64();
+  const length = reader.int32();
+  if (length <= 0) return null;
+  const info: unknown = JSON.parse(decodeLzma(reader.bytes(length), SCORE_INFO_BYTES_MAX).toString('utf8'));
+  const mods = isRecord(info) && Array.isArray(info.mods) ? info.mods.filter(isRecord) : [];
+  if (mods.length === 0) return null;
+  const result: ModSettings = { rate: 1, approachRate: null, circleSize: null };
+  for (const { acronym, settings } of mods) {
+    const value = (key: string, min: number, max: number): number | null => {
+      const set = isRecord(settings) ? settings[key] : undefined;
+      return typeof set === 'number' ? Math.min(max, Math.max(min, set)) : null;
+    };
+    if (acronym === 'DT' || acronym === 'NC') result.rate = value('speed_change', 0.1, 10) ?? 1.5;
+    if (acronym === 'HT' || acronym === 'DC') result.rate = value('speed_change', 0.1, 10) ?? 0.75;
+    if (acronym === 'DA') {
+      result.approachRate = value('approach_rate', -10, 11);
+      result.circleSize = value('circle_size', 0, 11);
+    }
+  }
+  return result;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

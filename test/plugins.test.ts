@@ -11,6 +11,7 @@ import type { ToolOptions, ToolResult } from '../src/plugins/video-utils.js';
 import type { DanserTools } from '../src/platform.js';
 import { parseRenderOptions } from '../src/render-options.js';
 import type { RenderRow } from '../src/types.js';
+import { SCORE_INFO, buildReplay } from './scene-files.js';
 import { storeZip } from './skins-zip.js';
 
 const MANIFEST = {
@@ -174,6 +175,24 @@ test('video stage: an applied output replaces the video; the context has the tim
     assert.match(log, /\[plugin demo\] hello from the plugin/);
     assert.match(log, /\[osu-render\] plugin demo applied: drew things/);
     assert.deepEqual(await readdir(path.join(f.temp, 'plugins', 'job1')), [], 'work folder removed');
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('video stage: the timeline runs at the speed set in osu!lazer, and is missing when that cannot be read', async () => {
+  const f = await hostFixture({ demo: APPLY });
+  try {
+    const timelineOf = async (scoreInfo: Buffer) => {
+      const replay = path.join(f.root, 'job1.osr');
+      await Promise.all([writeFile(replay, buildReplay({ scoreInfo })), writeFile(f.video, 'danser')]);
+      await f.host.runVideoStage({ ...f.job, replay_path: replay }, f.video, enabled('demo'), f.tools);
+      return JSON.parse(await readFile(f.video, 'utf8'));
+    };
+    assert.equal((await timelineOf(SCORE_INFO.adjusted)).timeline.rate, 1.2);
+    const damaged = await timelineOf(Buffer.alloc(40, 1));
+    assert.equal(damaged.timeline, null);
+    assert.match(damaged.timelineError, /LZMA/);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

@@ -4,6 +4,7 @@ import { appConfig } from '../app-config.js';
 import { danserLeadIn, danserTimeline, parseOsuTiming, songTimeAt, type Timeline } from '../danser-timeline.js';
 import { libraryEnvironment, redactText, renameWithRetry, type DanserTools } from '../platform.js';
 import { RESOLUTION_DIMENSIONS, type RenderOptions } from '../render-options.js';
+import { parseModSettings } from '../replay.js';
 import type { RenderRow } from '../types.js';
 import { VIDEO_CHECK_TIMEOUT_MS, hasPictureAndSound, videoCheckArgs } from '../video-check.js';
 import { ENABLED_KEY, ManifestError, normalizePluginOptions, type OptionValue, type PluginManifest } from './manifest.js';
@@ -169,7 +170,10 @@ export class PluginHost {
       if (!osuPath) throw new Error('the beatmap file is not on disk');
       const timing = parseOsuTiming(await readFile(osuPath, 'utf8'));
       const settings: unknown = JSON.parse(await readFile(this.deps.danserSettingsPath, 'utf8'));
-      timeline = danserTimeline({ timing, mods: job.mods ?? '', quickstart: options.skipIntro, ...danserLeadIn(settings) });
+      const replay = await readFile(job.replay_path).catch(() => null);
+      timeline = danserTimeline({
+        timing, mods: job.mods ?? '', modSettings: replay && parseModSettings(replay), quickstart: options.skipIntro, ...danserLeadIn(settings),
+      });
     } catch (error) {
       timelineError = message(error);
     }

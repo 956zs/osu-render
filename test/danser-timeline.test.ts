@@ -54,6 +54,17 @@ test('danser timeline with quickstart (osu-render skipIntro)', () => {
   assert.deepEqual(danserTimeline({ timing, mods: 'DT', quickstart: true, ...NO_HOLD }), { startMs: -99, prerollMs: 999, rate: 1.5 });
 });
 
+test('danser timeline with the speed and the approach rate set in osu!lazer', () => {
+  const timing = parseOsuTiming(OSU);
+  const modSettings = { rate: 1.2, approachRate: 10, circleSize: null };
+  // first object 1500 - preempt 450 = 1050
+  assert.deepEqual(danserTimeline({ timing, mods: 'DT', modSettings, quickstart: true, ...NO_HOLD }), { startMs: 51, prerollMs: 999, rate: 1.2 });
+  assert.deepEqual(danserTimeline({ timing, mods: 'DT', modSettings: null, quickstart: true, ...NO_HOLD }).rate, 1.5);
+  assert.equal(preemptMs(9, 'HR', 11), 300, 'HR keeps a higher value that was set');
+  assert.equal(preemptMs(9, 'HR', 8), 450);
+  assert.equal(preemptMs(9, 'EZ', 8), preemptMs(4, ''));
+});
+
 test('danser timeline without skipping, with lead-in hold and seizure warning', () => {
   const timing = parseOsuTiming(OSU);
   // -preempt (-600) - hold 2 s - 1 s

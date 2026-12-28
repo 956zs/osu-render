@@ -34,6 +34,20 @@ Combo1 : 255,64,0
 export const REPLAY_INPUT = Buffer.from(
   'XQAAAAT//////////wAYHwJDUQO0AFVX2FOrBI1oAoqPzM5XiU482Cvd3F3HPl9fC4ALZbjqWj1PQSRbLKzDG7/jXj77gISXx3eEUfzBTYA=', 'base64');
 
+const packed = (base64: string): Buffer => Buffer.from(base64, 'base64');
+
+/** Score infos of osu!lazer replays, packed by `xz --format=lzma`. */
+export const SCORE_INFO = {
+  /** {"online_id":7,"mods":[{"acronym":"DT","settings":{"speed_change":1.2}},{"acronym":"DA","settings":{"approach_rate":10.5,"circle_size":2}}]} */
+  adjusted: packed('XQAAgAD//////////wA9iInnI/ZsWfQmC3pS+6XOqoNsjzNRqhqaDkE5ExreYQY+IGx8M0MsNuypcZxaDWr+epTsnxE+4Hoc8ClVfIQ41HU9/qfDflnc2yUERCddafIgcjS8isHdVbdO59noc5bc9ShWUIbjsMf0/0mS1/3XuwA='),
+  /** {"mods":[{"acronym":"HD"}]} */
+  hidden: packed('XQAAgAD//////////wA9iImnM6k3P/XEghJ2CoyRHaMBmhTYLSEYdm10iSQI7//9ytwA'),
+  /** {"mods":[{"acronym":"HT","settings":{"speed_change":0}},{"acronym":"NC"},{"acronym":"DA","settings":{"approach_rate":"x"}},null]} */
+  odd: packed('XQAAgAD//////////wA9iImnM6k3P/XEghJ2CoyRHaMBmhTYLSZLzQS1b4hYQuZOEKagd/a53jE9UXu7qWRqE1ln5hSK+YSM1QcLWEgCIcjpTMtaWXwyl6Ae1py1rtupimLcUJA2EpqtwID+3WeA'),
+  /** {"online_id":7,"mods":[]} */
+  none: packed('XQAAgAD//////////wA9iInnI/ZsWfQmC3pS+6XOqoNsjzNRqhqYasdMz1P//nMcAA=='),
+};
+
 function osuString(value: string): Buffer {
   const bytes = Buffer.from(value);
   return Buffer.concat([Buffer.from([0x0b, bytes.length]), bytes]);
@@ -45,9 +59,11 @@ export interface ReplayParts {
   mods?: number;
   playMode?: number;
   input?: Buffer;
+  /** Appended with an online score id, as osu!lazer does; without it the replay ends after the input. */
+  scoreInfo?: Buffer;
 }
 
-export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 0, input = Buffer.from([1, 2, 3]) }: ReplayParts = {}): Buffer {
+export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 0, input = Buffer.from([1, 2, 3]), scoreInfo }: ReplayParts = {}): Buffer {
   const header = Buffer.alloc(5);
   header.writeUInt8(playMode, 0);
   header.writeInt32LE(20250101, 1);
@@ -61,8 +77,11 @@ export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 
   ticks.writeBigInt64LE(638700000000000000n);
   const length = Buffer.alloc(4);
   length.writeInt32LE(input.length);
+  const infoLength = Buffer.alloc(4);
+  infoLength.writeInt32LE(scoreInfo?.length ?? 0);
   return Buffer.concat([
     header, osuString(CHECKSUM), osuString('player'), osuString('fedcba9876543210fedcba9876543210'), fixed, Buffer.from([0]), ticks, length, input,
+    ...(scoreInfo ? [Buffer.alloc(8), infoLength, scoreInfo] : []),
   ]);
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCursor, parseReplayBuffer, parseReplayPlay } from '../src/replay.js';
-import { REPLAY_INPUT, buildReplay } from './scene-files.js';
+import { parseCursor, parseModSettings, parseReplayBuffer, parseReplayPlay } from '../src/replay.js';
+import { REPLAY_INPUT, SCORE_INFO, buildReplay } from './scene-files.js';
 
 const MAX_FRAMES = 1000;
 
@@ -33,6 +33,23 @@ test('a play with damaged or oversized input throws', () => {
   assert.throws(() => parseReplayPlay(buildReplay(), 1024, MAX_FRAMES), /LZMA/);
   assert.throws(() => parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 10, MAX_FRAMES), /too large/);
   assert.throws(() => parseReplayPlay(Buffer.alloc(3), 1024, MAX_FRAMES));
+});
+
+test('reads the speed and the difficulty a player set in osu!lazer', () => {
+  const read = (scoreInfo?: Buffer) => parseModSettings(buildReplay({ scoreInfo }));
+  assert.deepEqual(read(SCORE_INFO.adjusted), { rate: 1.2, approachRate: 10.5, circleSize: 2 });
+  assert.deepEqual(read(SCORE_INFO.hidden), { rate: 1, approachRate: null, circleSize: null });
+  assert.deepEqual(read(SCORE_INFO.odd), { rate: 1.5, approachRate: null, circleSize: null }, 'the last speed mod counts, junk does not');
+});
+
+test('replays without mod settings say so, damaged ones throw', () => {
+  assert.equal(parseModSettings(buildReplay()), null);
+  for (const scoreInfo of [Buffer.alloc(0), SCORE_INFO.none]) assert.equal(parseModSettings(buildReplay({ scoreInfo })), null);
+  const replay = buildReplay({ scoreInfo: SCORE_INFO.adjusted });
+  assert.equal(parseModSettings(replay.subarray(0, -SCORE_INFO.adjusted.length - 1)), null, 'no length');
+  assert.throws(() => parseModSettings(replay.subarray(0, -1)));
+  assert.throws(() => parseModSettings(buildReplay({ scoreInfo: Buffer.alloc(40, 1) })));
+  assert.equal(parseReplayBuffer(replay.subarray(0, -1)).playerName, 'player', 'the upload does not depend on them');
 });
 
 test('the cursor skips parked positions, jumps back in time, the seed and junk', () => {

@@ -4,6 +4,8 @@
  * docs/plugins.md "Timeline".
  */
 
+import type { ModSettings } from './replay.js';
+
 /** danser (record mode) advances its clock in 1 ms steps and captures frame 0 after the first step. */
 const DANSER_UPDATE_MS = 1;
 /** danser record mode forces LeadInTime 0 and waits max(LeadInTime, 1 s) before the map starts. */
@@ -52,12 +54,17 @@ export function modsRate(mods: string): number {
   return 1;
 }
 
-/** Approach preempt (ms) as danser computes it: AR with HR (×1.4, max 10) / EZ (÷2), float32 like danser. */
-export function preemptMs(approachRate: number, mods: string): number {
-  let ar = approachRate;
-  if (mods.includes('HR')) ar = Math.min(ar * 1.4, 10);
-  if (mods.includes('EZ')) ar /= 2;
-  ar = Math.fround(ar);
+/** AR or CS after the mods: `own`, set in osu!lazer, replaces the map's value; HR multiplies it up to 10 (or `own`), EZ halves it. */
+export function withMods(mapValue: number, mods: string, hardRock: number, own: number | null = null): number {
+  let value = own ?? mapValue;
+  if (mods.includes('HR')) value = Math.min(value * hardRock, Math.max(10, own ?? 10));
+  if (mods.includes('EZ')) value /= 2;
+  return value;
+}
+
+/** Approach preempt (ms) as danser computes it: AR with HR (×1.4) / EZ, float32 like danser. */
+export function preemptMs(approachRate: number, mods: string, own?: number | null): number {
+  const ar = Math.fround(withMods(approachRate, mods, 1.4, own));
   const value = ar > 5 ? 1200 + (450 - 1200) * (ar - 5) / 5 : ar < 5 ? 1200 - (1200 - 1800) * (5 - ar) / 5 : 1200;
   return Math.floor(value);
 }
@@ -65,6 +72,8 @@ export function preemptMs(approachRate: number, mods: string): number {
 export interface DanserTimingInput {
   timing: OsuTiming;
   mods: string;
+  /** What the player set in osu!lazer; without it the mods say everything. */
+  modSettings?: ModSettings | null;
   /** -quickstart (osu-render's skipIntro): skip to the first object, lead-in hold 0. */
   quickstart: boolean;
   /** Playfield.LeadInHold (s) of the settings danser runs with. */
@@ -92,8 +101,8 @@ export interface Timeline {
  * for maps older than format v5. Frame 0 is captured after the first 1 ms step.
  */
 export function danserTimeline(input: DanserTimingInput): Timeline {
-  const rate = modsRate(input.mods);
-  const preempt = Math.min(1800, preemptMs(input.timing.approachRate, input.mods));
+  const rate = input.modSettings?.rate ?? modsRate(input.mods);
+  const preempt = Math.min(1800, preemptMs(input.timing.approachRate, input.mods, input.modSettings?.approachRate));
   const skipTime = input.timing.firstObjectMs - preempt;
   const startPointE = input.quickstart && Math.max(0, skipTime) > 0.01 ? skipTime : -preempt;
   const holdMs = input.quickstart ? 0 : Math.max(0, input.leadInHoldS) * 1000;
