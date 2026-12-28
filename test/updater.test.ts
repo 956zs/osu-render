@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -427,6 +428,37 @@ test('GET /api/update reports the status and POST /api/update/apply restarts aft
       const render = await app.inject({ method: 'POST', url: '/api/renders', headers: auth });
       assert.equal(render.statusCode, 503, 'no new renders while the update installs');
       assert.equal(render.json().error.code, 'RENDERER_UNAVAILABLE');
+    });
+  });
+});
+
+test('the restart comes even when the page was closed during the download', async () => {
+  await withAppRoot(async (root) => {
+    const network = fakeNetwork();
+    let downloading!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => { downloading = resolve; });
+    const gone = new Promise<void>((resolve) => { finish = resolve; });
+    const updater = makeUpdater(root, {
+      restartDelayMs: 50,
+      fetch: async (url, init) => {
+        if (url === CDN_URL) { downloading(); await gone; }
+        return network.fetch!(url, init);
+      },
+    });
+    await withUpdateServer(updater, async (app) => {
+      await app.listen({ host: '127.0.0.1', port: 0 });
+      const { port } = app.server.address() as AddressInfo;
+      const page = new AbortController();
+      const answer = fetch(`http://127.0.0.1:${port}/api/update/apply`, { method: 'POST', headers: auth, signal: page.signal });
+      await started;
+      page.abort();
+      await assert.rejects(answer);
+      finish();
+      for (let tries = 0; tries < 100 && updater.restarts === 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(updater.restarts, 1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(updater.restarts, 1, 'only once');
     });
   });
 });

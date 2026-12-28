@@ -19,6 +19,8 @@ const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const MAX_CHECKSUM_BYTES = 4096;
 const MAX_REDIRECTS = 5;
+/** How long the answer to the page may take before the restart no longer waits for it. */
+const RESTART_DELAY_MS = 5000;
 /** Section headings scripts/release-changelog.mjs writes; only these feed the in-app "What's new" list. */
 const NOTES_SECTIONS = new Set(['new', 'fixes', 'speed']);
 
@@ -58,6 +60,8 @@ export interface UpdaterOptions {
   isBusy: () => boolean;
   /** Called once the apply response was sent: close the server and exit with UPDATE_EXIT_CODE. */
   restart: () => void;
+  /** Defaults to RESTART_DELAY_MS. */
+  restartDelayMs?: number;
 }
 
 export function parseVersion(value: string): { core: [number, number, number]; pre: string[] } | null {
@@ -181,6 +185,7 @@ export class Updater {
   private readonly now: () => number;
   private readonly isBusy: () => boolean;
   private readonly restartImpl: () => void;
+  private readonly restartDelayMs: number;
   private readonly currentVersion: string;
   private cached: { at: number; release: LatestRelease | null; error?: string } | undefined;
   private inFlight: Promise<void> | undefined;
@@ -197,6 +202,7 @@ export class Updater {
     this.now = options.now ?? Date.now;
     this.isBusy = options.isBusy;
     this.restartImpl = options.restart;
+    this.restartDelayMs = options.restartDelayMs ?? RESTART_DELAY_MS;
     this.currentVersion = currentVersion(this.appRoot);
   }
 
@@ -261,6 +267,8 @@ export class Updater {
       if (this.isBusy()) throw new AppError('UPDATE_BUSY', 'Wait until the current render finishes before updating.', 409);
       await this.stage(release);
       this.restartPending = true;
+      // A page that was closed or reloaded during the download never gets its answer.
+      setTimeout(() => this.restartIfPending(), this.restartDelayMs).unref();
       log('info', 'update_staged', { component: 'update', from: status.current, to: release.version });
       return { applying: true, version: release.version };
     } catch (error) {
