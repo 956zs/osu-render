@@ -35,7 +35,7 @@ export const limits = Object.freeze({
   maxArchiveEntries: 5000,
   softMinFreeBytes: 15 * GIB,
   hardMinFreeBytes: 8 * GIB,
-  maxQueue: Number(process.env.MAX_QUEUE ?? 20),
+  maxQueue: wholeNumber('MAX_QUEUE', 20),
   maxOutstandingPerClient: 3,
   maxRenderMinutes: 30,
   /** VIDEO_RETENTION_HOURS: how long finished renders keep their video, replay and log. */
@@ -44,8 +44,8 @@ export const limits = Object.freeze({
 });
 
 export const settings = Object.freeze({
-  host: process.env.HOST ?? '127.0.0.1',
-  port: Number(process.env.PORT ?? 3030),
+  host: env('HOST') ?? '127.0.0.1',
+  port: wholeNumber('PORT', 3030, 65_535),
   root: SERVICE_ROOT,
   dataDir: DATA_DIR,
   danserDir: DANSER_DIR,
@@ -99,6 +99,16 @@ export function parseRetentionHours(value: string | undefined): number {
 function env(name: string): string | undefined {
   const value = process.env[name]?.trim();
   return value ? value : undefined;
+}
+
+/** An empty value counts as unset; anything else that is no number stops the start instead of switching a limit off. */
+function wholeNumber(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+  const value = env(name);
+  if (value === undefined) return fallback;
+  if (!/^\d+$/.test(value) || Number(value) > max) {
+    throw new Error(`${name} must be a whole number${max < Number.MAX_SAFE_INTEGER ? ` from 0 to ${max}` : ''} (got "${value}").`);
+  }
+  return Number(value);
 }
 
 function rootPath(value: string): string {
