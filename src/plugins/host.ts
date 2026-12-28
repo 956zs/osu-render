@@ -186,7 +186,10 @@ export class PluginHost {
     const workDir = path.join(this.deps.tempDir, 'plugins', job.id, manifest.id);
     const timeoutMs = this.deps.stageTimeoutMs ?? appConfig.plugins.stageTimeoutMs;
     const abort = new AbortController();
-    const onCancel = (): void => abort.abort();
+    let onCancel = (): void => undefined;
+    // A plugin that does not listen to ctx.signal must not hold up the renders behind this one.
+    const cancelled = new Promise<never>((_, reject) => { onCancel = () => { abort.abort(); reject(new Error('cancelled')); }; });
+    cancelled.catch(() => undefined); // it may come before or after the race below
     signal?.addEventListener('abort', onCancel, { once: true });
     let timer: NodeJS.Timeout | undefined;
     const fail = (note: string): StageReport => ({ id: manifest.id, status: 'failed', note });
@@ -233,6 +236,7 @@ export class PluginHost {
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => { abort.abort(); reject(new Error(`took longer than ${Math.round(timeoutMs / 1000)} s`)); }, timeoutMs);
         }),
+        cancelled,
       ]);
       if (signal?.aborted) throw new Error('cancelled');
       return await this.accept(manifest.id, result, workDir, video);

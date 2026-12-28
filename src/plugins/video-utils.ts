@@ -8,6 +8,8 @@ import { buildEncoderPatch } from '../render-options.js';
 /** Helpers the host gives plugins (ctx.utils): processes, ffmpeg filters and re-encoding with the job's encoder. */
 
 const OUTPUT_TAIL_BYTES = 4096;
+/** On Windows taskkill finds the children of a process; elsewhere a process group of its own keeps them together. */
+const OWN_GROUP = process.platform !== 'win32';
 
 export const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 export type Corner = typeof CORNERS[number];
@@ -27,44 +29,72 @@ export interface ToolResult {
   code: number | null;
   /** Tail of stderr (and stdout with captureStdout). */
   output: string;
-  producer?: { code: number | null; output: string };
+  producer?: ProducerResult;
+}
+
+export interface ProducerResult {
+  code: number | null;
+  output: string;
+  /** The tool ended before it had read everything, so the producer was stopped: its exit code says nothing. */
+  stopped?: true;
 }
 
 export type ToolRunner = (command: string, args: string[], options: ToolOptions) => Promise<ToolResult>;
 
+/** Tools that are still running. A Ctrl+C in the terminal does not reach their own process groups, so they end with the service here. */
+const running = new Set<ChildProcess>();
+process.on('exit', () => { for (const child of running) killTool(child); });
+
+/** A tool with everything it started: a wrapper script leaves its children behind when only the script is killed. */
+function killTool(child: ChildProcess): void {
+  if (!OWN_GROUP || child.pid === undefined) { terminateProcessTree(child, true); return; }
+  try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the whole group has ended */ }
+}
+
 /**
  * Runs a tool hidden; resolves with its exit code and output tail. With pipeFrom, a producer process is started
  * too and its stdout feeds the tool's stdin; both are killed on timeout or abort (then it rejects with
- * "cancelled"), and the result waits for both.
+ * "cancelled"), and the result waits for both. A producer that still has something to say when the tool ends is stopped.
  */
 export async function runProcess(command: string, args: string[], options: ToolOptions): Promise<ToolResult> {
   if (options.signal?.aborted) throw new Error('cancelled');
   const children: ChildProcess[] = [];
-  const kill = (): void => { for (const child of children) terminateProcessTree(child, true); };
+  const kill = (): void => { for (const child of children) if (running.has(child)) killTool(child); };
   const timer = setTimeout(kill, options.timeoutMs);
   options.signal?.addEventListener('abort', kill, { once: true });
   try {
     const producer = options.pipeFrom ? start(options.pipeFrom.command, options.pipeFrom.args, 'ignore', 'pipe', false) : undefined;
     const consumer = start(command, args, producer ? 'pipe' : 'ignore',
       options.captureStdout ? 'pipe' : 'ignore', options.captureStdout === true);
+    let stopped = false;
     if (producer && consumer.child.stdin && producer.child.stdout) {
-      // a consumer that quits early closes the pipe; the producer then fails with EPIPE, which is expected
+      const frames = producer.child.stdout;
       consumer.child.stdin.on('error', () => undefined);
-      producer.child.stdout.pipe(consumer.child.stdin);
+      frames.pipe(consumer.child.stdin);
+      // Nobody reads the pipe any more, and Node keeps it open: the producer would wait in its next write for ever.
+      consumer.child.once('close', () => {
+        if (frames.readableEnded) return;
+        stopped = producer.child.exitCode === null && producer.child.signalCode === null;
+        frames.destroy();
+        kill();
+      });
     }
     const [made, done] = await Promise.all([producer?.result, consumer.result]);
     if (options.signal?.aborted) throw new Error('cancelled');
-    return made ? { ...done, producer: made } : done;
+    return made ? { ...done, producer: stopped ? { ...made, stopped: true } : made } : done;
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', kill);
+    kill(); // when one of the two could not be started, the other one still runs
   }
 
   /** keepStdout: stdout goes into `output` (a producer's piped stdout does not). */
   function start(file: string, argv: string[], stdin: 'ignore' | 'pipe', stdout: 'ignore' | 'pipe', keepStdout: boolean):
     { child: ChildProcess; result: Promise<{ code: number | null; output: string }> } {
-    const child = spawn(file, argv, { env: options.env, shell: false, windowsHide: true, stdio: [stdin, stdout, 'pipe'] });
+    const child = spawn(file, argv, { env: options.env, shell: false, windowsHide: true, detached: OWN_GROUP, stdio: [stdin, stdout, 'pipe'] });
     children.push(child);
+    running.add(child);
+    child.once('close', () => running.delete(child));
     let output = '';
     const keep = (chunk: Buffer): void => { output = (output + chunk.toString()).slice(-OUTPUT_TAIL_BYTES); };
     if (keepStdout) child.stdout?.on('data', keep);
@@ -171,7 +201,7 @@ export async function encodeVideo(context: EncodeContext, request: EncodeRequest
       env: context.env, timeoutMs: context.timeoutMs, signal: context.signal,
       ...(request.stdinFrom ? { pipeFrom: request.stdinFrom } : {}),
     });
-    const fed = !done.producer || done.producer.code === 0;
+    const fed = !done.producer || done.producer.stopped || done.producer.code === 0;
     if (done.code === 0 && !fed) {
       throw new Error(`${request.stdinFrom?.command} exited with ${done.producer?.code}: ${lastLine(done.producer?.output ?? '')}`);
     }

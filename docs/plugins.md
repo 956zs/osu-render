@@ -129,11 +129,13 @@ and the result is ignored.
   to libx264 when a GPU encoder fails, audio copied, `+faststart`. `inputs` are more ffmpeg input arguments,
   `stdinFrom: { command, args }` starts a process whose stdout feeds ffmpeg's stdin (`pipe:0`). Throws with
   ffmpeg's last line when every encoder failed, or when the stdin process failed (the result would be partial).
+  A stdin process with more frames than the video needs is stopped when ffmpeg is done; that is no failure.
 - `rawVideoInput({ width, height, fps })`: input arguments for raw RGBA frames on stdin.
 - `overlayFilter({ input, corner, opacity, marginPercent? })`: a filter laying input `input` (e.g. `'1:v'`) over the
   video in a corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`), opacity 0..100, result `[v]`.
 - `runProcess(command, args, { env?, timeoutMs?, captureStdout?, pipeFrom? })` → `{ code, output, producer? }`:
-  runs a program hidden, killed when the stage is aborted.
+  runs a program hidden, killed with everything it started when the stage is aborted. `producer.stopped` is true
+  when `pipeFrom` was stopped because the program had ended first.
 - `songTimeAt(videoMs)`: song time at a video time (null without a timeline).
 
 Typical overlay plugin: draw frames with your own program, write them as raw RGBA to stdout, and let the host

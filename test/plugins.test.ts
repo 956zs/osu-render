@@ -243,6 +243,20 @@ test('video stage: time limit and cancel', async () => {
   }
 });
 
+test('cancelling does not wait for a plugin that ignores the signal', async () => {
+  const f = await hostFixture({ deaf: 'export function videoStage() { return new Promise((resolve) => setTimeout(resolve, 5000, { status: "skipped", reason: "late" }).unref()); }' });
+  try {
+    const abort = new AbortController();
+    const started = Date.now();
+    setTimeout(() => abort.abort(), 50);
+    await assert.rejects(f.host.runVideoStage(f.job, f.video, enabled('deaf'), f.tools, abort.signal), /cancelled/);
+    assert.ok(Date.now() - started < 3000);
+    assert.equal(await readFile(f.video, 'utf8'), 'danser');
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
 test('availability: checked with a time limit, unavailable plugins are skipped and listed with the reason', async () => {
   const stage = 'export async function videoStage() { throw new Error("must not run"); }';
   const f = await hostFixture({

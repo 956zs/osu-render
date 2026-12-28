@@ -110,6 +110,39 @@ test('runProcess pipes a producer into the tool and reports both', async () => {
   await assert.rejects(runProcess('/nonexistent/tool', [], { timeoutMs: 1000 }), /ENOENT/);
 });
 
+const ENDLESS = { command: process.execPath, args: ['-e', "const more = () => { while (process.stdout.write('x'.repeat(65536))); process.stdout.once('drain', more); }; more();"] };
+
+test('runProcess stops a producer whose tool has ended', async () => {
+  const started = Date.now();
+  const failed = await runProcess(process.execPath, ['-e', "console.error('no such encoder'); process.exit(1)"], { timeoutMs: 20_000, pipeFrom: ENDLESS });
+  assert.deepEqual([failed.code, failed.output, failed.producer?.stopped], [1, 'no such encoder\n', true]);
+  const enough = await runProcess(process.execPath, ['-e', "process.stdin.once('data', () => process.exit(0))"], { timeoutMs: 20_000, pipeFrom: ENDLESS });
+  assert.deepEqual([enough.code, enough.producer?.stopped], [0, true]);
+  await assert.rejects(runProcess('/nonexistent/tool', [], { timeoutMs: 20_000, pipeFrom: ENDLESS }), /ENOENT/);
+  assert.ok(Date.now() - started < 10_000, 'nothing waited for the time limit');
+});
+
+test('encodeVideo tries libx264 when the GPU encoder fails before the frames are read, and takes a video that needed fewer', async () => {
+  const encoders: string[] = [];
+  // A stand-in for ffmpeg: the GPU encoder does not open, libx264 has enough after the first frames.
+  const runTool = (_command: string, args: string[], options: ToolOptions): Promise<ToolResult> => {
+    const encoder = args[args.indexOf('-c:v') + 1];
+    encoders.push(encoder);
+    return runProcess(process.execPath, ['-e', encoder === 'libx264' ? "process.stdin.once('data', () => process.exit(0))" : 'process.exit(1)'], options);
+  };
+  const result = await encodeVideo({ ...ENCODE, env: process.env, timeoutMs: 20_000, runTool }, { filter: 'f', stdinFrom: ENDLESS, output: 'o' });
+  assert.deepEqual([result, encoders], [{ encoder: 'libx264' }, ['h264_qsv', 'libx264']]);
+});
+
+test('an aborted tool ends with everything it started', { skip: process.platform === 'win32' }, async () => {
+  const abort = new AbortController();
+  const started = Date.now();
+  const pending = runProcess('sh', ['-c', 'sleep 20; true'], { timeoutMs: 30_000, signal: abort.signal });
+  setTimeout(() => abort.abort(), 200);
+  await assert.rejects(pending, /cancelled/);
+  assert.ok(Date.now() - started < 10_000);
+});
+
 test('song time at a video time follows the pre-roll, then the rate', () => {
   const timeline = { startMs: -99, prerollMs: 999, rate: 1.5 };
   assert.equal(songTimeAt(timeline, 0), -99);
