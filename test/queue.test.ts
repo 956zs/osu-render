@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -126,4 +126,100 @@ test('completed renders store the average speed the renderer reported', async ()
   assert.equal(row?.avg_speed, 1.5);
   await runJob('fail', undefined, undefined, (value) => { row = value; });
   assert.equal(row?.avg_speed, null);
+});
+
+interface Workshop {
+  queue: RenderQueue;
+  database: RenderDatabase;
+  /** Jobs danser was started for, in order. */
+  rendered: string[];
+  events: RenderFinishedEvent[];
+  upload: (id: string) => Promise<string>;
+  settle: (id: string, status: string) => Promise<void>;
+}
+
+/** A queue with a real database whose maps and renders end when the test says so. */
+async function withQueue(
+  hooks: {
+    resolve: (id: string, onDownloading: () => void) => Promise<void>;
+    render?: (row: RenderRow) => Promise<void>;
+    checkEncoder?: () => Promise<string>;
+  },
+  run: (workshop: Workshop) => Promise<void>,
+): Promise<void> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-queue-'));
+  const database = new RenderDatabase(path.join(directory, 'test.db'));
+  const rendered: string[] = [];
+  const events: RenderFinishedEvent[] = [];
+  const queue = new RenderQueue({
+    database, storage: { guardNewRender: async () => undefined },
+    reporter: { renderFinished: (event: RenderFinishedEvent) => { events.push(event); } },
+    resolver: {
+      // The checksum of a job is its id here.
+      resolve: async (id: string, onDownloading: () => void) => { await hooks.resolve(id, onDownloading); return { metadata: { id: 1, beatmapsetId: 2 } }; },
+    },
+    renderer: {
+      render: async (row: RenderRow) => {
+        rendered.push(row.id);
+        await hooks.render?.(row);
+        return { path: path.join(directory, `${row.id}.mp4`), speed: { avg: 1, last: 1, frames: 1 } };
+      },
+      cancel: async () => undefined,
+    },
+    ...(hooks.checkEncoder ? { checkEncoder: hooks.checkEncoder } : {}),
+  } as unknown as ConstructorParameters<typeof RenderQueue>[0]);
+  const upload = async (id: string): Promise<string> => {
+    const replayPath = path.join(directory, `${id}.osr`);
+    await writeFile(replayPath, 'replay');
+    database.createRender({ id, replayPath, clientKey: 'c', encoder: 'h264_nvenc' });
+    database.db.prepare('UPDATE renders SET created_at = (SELECT COUNT(*) FROM renders) WHERE id = ?').run(id);
+    await queue.enqueue(id, { ...REPLAY, beatmapChecksum: id });
+    return replayPath;
+  };
+  const settle = async (id: string, status: string): Promise<void> => {
+    for (let tries = 0; tries < 200 && database.getRender(id)?.status !== status; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(database.getRender(id)?.status, status, id);
+  };
+  try { await run({ queue, database, rendered, events, upload, settle }); } finally {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+function gate(): { opened: Promise<void>; open: () => void; fail: (error: Error) => void } {
+  let open!: () => void;
+  let fail!: (error: Error) => void;
+  const opened = new Promise<void>((resolve, reject) => { open = resolve; fail = reject; });
+  return { opened, open, fail };
+}
+
+test('a render cancelled while its map is looked up stays cancelled', async () => {
+  const lookup = gate();
+  let downloaded = false;
+  await withQueue({ resolve: async (_id, onDownloading) => { await lookup.opened; onDownloading(); downloaded = true; } }, async (workshop) => {
+    await workshop.upload('a');
+    await workshop.queue.cancel('a');
+    lookup.open();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(workshop.database.getRender('a')?.status, 'cancelled');
+    assert.equal(downloaded, false, 'the map is not downloaded for nobody');
+    assert.deepEqual(workshop.rendered, []);
+    assert.deepEqual(workshop.events, []);
+  });
+});
+
+test('a waiting render starts when the one before it fails or is cancelled without a map', async () => {
+  for (const end of ['fail', 'cancel'] as const) {
+    const lookup = gate();
+    await withQueue({ resolve: async (id) => { if (id === 'a') await lookup.opened; } }, async ({ queue, upload, settle, rendered }) => {
+      await upload('a');
+      await upload('b');
+      await settle('b', 'queued');
+      if (end === 'fail') lookup.fail(new AppError('BEATMAP_NOT_FOUND', 'missing', 404)); else await queue.cancel('a');
+      await settle('b', 'completed');
+      assert.deepEqual(rendered, ['b'], end);
+      lookup.open();
+    });
+  }
 });

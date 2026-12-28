@@ -54,6 +54,7 @@ export class RenderQueue {
     }
     this.database.cancel(id);
     this.stats.delete(id);
+    void this.pump(); // the next render may have waited for this one's map
     if (row.status === 'rendering') await this.renderer.cancel(id);
     await removeReplay(row);
   }
@@ -114,12 +115,12 @@ export class RenderQueue {
 
   private async prepare(id: string, replay: ReplayMetadata): Promise<void> {
     try {
-      const resolved = await this.resolver.resolve(replay.beatmapChecksum,
-        () => this.database.setStatus(id, 'downloading'));
+      const resolved = await this.resolver.resolve(replay.beatmapChecksum, () => {
+        if (!this.database.setStatus(id, 'downloading')) throw new Error('the render was cancelled');
+      });
       if (this.database.getRender(id)?.status === 'cancelled') return;
       this.database.updateBeatmap(id, resolved.metadata);
       this.database.setStatus(id, 'queued');
-      await this.pump();
     } catch (error) {
       if (this.database.getRender(id)?.status === 'cancelled') return;
       const safe = publicError(error);
@@ -129,6 +130,9 @@ export class RenderQueue {
         component: 'resolver', jobId: id, code: safe.code, ...debugError(error),
       });
       this.report(id, 'failed');
+    } finally {
+      // Whatever became of this one, the renders behind it have waited for it.
+      await this.pump();
     }
   }
 

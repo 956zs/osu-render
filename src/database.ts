@@ -159,10 +159,12 @@ export class RenderDatabase {
         lengthSeconds(beatmap.totalLength), id);
   }
 
-  setStatus(id: string, status: JobStatus, progress?: number): void {
+  /** False when the render has already finished: a cancelled one must not come back to life. */
+  setStatus(id: string, status: JobStatus, progress?: number): boolean {
     const nextProgress = progress ?? this.getRender(id)?.progress ?? 0;
-    this.db.prepare('UPDATE renders SET status = ?, progress = ?, updated_at = ? WHERE id = ?')
-      .run(status, nextProgress, Date.now(), id);
+    const result = this.db.prepare(`UPDATE renders SET status = ?, progress = ?, updated_at = ?
+      WHERE id = ? AND status NOT IN (${FINISHED_STATUSES})`).run(status, nextProgress, Date.now(), id);
+    return result.changes === 1;
   }
 
   setProgress(id: string, progress: number): void {
