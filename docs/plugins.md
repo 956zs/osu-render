@@ -97,8 +97,8 @@ answering means unavailable. An unavailable plugin is skipped even when a render
 Called after danser finished (and after earlier plugins; enabled plugins run in id order), only for renders that
 enabled the plugin. Return:
 
-- `{ status: 'applied', output, note? }` — `output` is a new, non-empty file **inside `ctx.workDir`**; it replaces
-  the video. Never write to `ctx.video.path` yourself.
+- `{ status: 'applied', output, note? }` — `output` is a new video with sound, a file (no link) **inside
+  `ctx.workDir`**; it replaces the video. Without a picture or a sound track it is refused. Never write to `ctx.video.path` yourself.
 - `{ status: 'skipped', reason }` — nothing to do (the job log shows the reason).
 
 Throwing marks the plugin failed for that render (the video stays as it was). Time limit: 30 min

@@ -11,6 +11,7 @@ import type { Paths, RenderRow } from './types.js';
 import { buildDanserPatch, parseRenderOptions } from './render-options.js';
 import type { PluginHost } from './plugins/host.js';
 import { log } from './logger.js';
+import { VIDEO_CHECK_TIMEOUT_MS, hasPictureAndSound, videoCheckArgs } from './video-check.js';
 
 const execFileAsync = promisify(execFile);
 const PROGRESS_PATTERN = /Progress:\s*(\d+)%,\s*Speed:\s*([\d.]+)?x?(?:,\s*ETA:\s*([^,]*))?/g;
@@ -200,15 +201,11 @@ export class DanserRenderer {
   }
 
   private async validateVideo(tools: DanserTools, videoPath: string): Promise<void> {
-    const { stdout } = await execFileAsync(tools.ffprobe, [
-      '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', videoPath,
-    ], {
-      timeout: 30_000, env: libraryEnvironment(tools.libraryDirs, process.env, this.platform),
+    const { stdout } = await execFileAsync(tools.ffprobe, videoCheckArgs(videoPath), {
+      timeout: VIDEO_CHECK_TIMEOUT_MS, env: libraryEnvironment(tools.libraryDirs, process.env, this.platform),
       maxBuffer: 1024 * 1024, windowsHide: true,
     });
-    const result = JSON.parse(stdout) as { streams?: Array<{ codec_type?: string }> };
-    const types = new Set(result.streams?.map((stream) => stream.codec_type));
-    if (!types.has('video') || !types.has('audio')) throw new AppError('RENDER_FAILED', 'Output video validation failed.', 500);
+    if (!hasPictureAndSound(stdout)) throw new AppError('RENDER_FAILED', 'Output video validation failed.', 500);
   }
 
   private async cleanupOutputs(jobId: string): Promise<void> {

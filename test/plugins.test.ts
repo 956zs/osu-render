@@ -129,7 +129,10 @@ async function hostFixture(plugins: Record<string, string>, extra: { stageTimeou
     danserSettingsPath: path.join(root, 'danser.json'),
     tempDir: path.join(root, 'temp'), logsDir: path.join(root, 'logs'), platform: 'linux', env: { HOME: root },
     availabilityTtlMs: 0, ...extra,
-    runTool: async (_command: string, _args: string[], _options: ToolOptions): Promise<ToolResult> => ({ code: 0, output: '12.5\n' }),
+    // ffprobe: the length of the video, or what is in a file. A file that says "silent" has no sound.
+    runTool: async (_command: string, args: string[], _options: ToolOptions): Promise<ToolResult> => (args.includes('stream=codec_type')
+      ? { code: 0, output: (await readFile(args.at(-1) as string, 'utf8')).startsWith('silent') ? 'video\n' : 'video\naudio\n' }
+      : { code: 0, output: '12.5\n' }),
   });
   await host.refresh(true);
   const job = { id: 'job1', replay_path: '/r/job1.osr', beatmap_checksum: 'a'.repeat(32), mods: 'DT', encoder: 'libx264', fps: 60 } as RenderRow;
@@ -198,6 +201,24 @@ test('video stage: failures are isolated and keep the video', async () => {
     assert.match(reports[4].note, /missing or empty/);
     assert.equal(await readFile(f.video, 'utf8'), 'danser');
     assert.deepEqual(await f.host.runVideoStage(f.job, f.video, enabled(), f.tools), [], 'nothing enabled');
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('video stage: an output that is no whole video, or only a link, never replaces the video', async () => {
+  const writes = (code: string): string => `import { symlink, writeFile } from 'node:fs/promises';
+export async function videoStage(ctx) { const output = ctx.workDir + '/out.mp4'; ${code} return { status: 'applied', output }; }`;
+  const plugins = {
+    asilent: writes("await writeFile(output, 'silent');"),
+    ...(process.platform === 'win32' ? {} : { blink: writes("await writeFile(output + '.real', 'fine'); await symlink(output + '.real', output);") }),
+  };
+  const f = await hostFixture(plugins);
+  try {
+    const reports = await f.host.runVideoStage(f.job, f.video, enabled(...Object.keys(plugins)), f.tools);
+    assert.deepEqual(reports.map(({ status }) => status), Object.keys(plugins).map(() => 'failed'));
+    assert.match(reports[0].note, /not a playable video with sound/);
+    assert.equal(await readFile(f.video, 'utf8'), 'danser');
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

@@ -1,14 +1,15 @@
-import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { appConfig } from '../app-config.js';
 import { danserLeadIn, danserTimeline, parseOsuTiming, songTimeAt, type Timeline } from '../danser-timeline.js';
 import { libraryEnvironment, redactText, renameWithRetry, type DanserTools } from '../platform.js';
 import { RESOLUTION_DIMENSIONS, type RenderOptions } from '../render-options.js';
 import type { RenderRow } from '../types.js';
+import { VIDEO_CHECK_TIMEOUT_MS, hasPictureAndSound, videoCheckArgs } from '../video-check.js';
 import { ENABLED_KEY, ManifestError, normalizePluginOptions, type OptionValue, type PluginManifest } from './manifest.js';
 import type { PluginRecord } from './loader.js';
 import type { AvailableResult, VideoStageContext, VideoStageResult } from './types.js';
-import { encodeVideo, overlayFilter, rawVideoInput, runProcess, type ToolRunner } from './video-utils.js';
+import { encodeVideo, overlayFilter, rawVideoInput, runProcess, type ToolResult, type ToolRunner } from './video-utils.js';
 
 /** What /api/plugins and the settings UI see of a plugin. */
 export interface PluginInfo {
@@ -239,7 +240,8 @@ export class PluginHost {
         cancelled,
       ]);
       if (signal?.aborted) throw new Error('cancelled');
-      return await this.accept(manifest.id, result, workDir, video);
+      return await this.accept(manifest.id, result, workDir, video, (file) => this.runTool(tools.ffprobe, videoCheckArgs(file),
+        { env, timeoutMs: VIDEO_CHECK_TIMEOUT_MS, signal: abort.signal, captureStdout: true }));
     } catch (error) {
       if (signal?.aborted) throw new Error('cancelled');
       return fail(message(error));
@@ -251,8 +253,8 @@ export class PluginHost {
     }
   }
 
-  /** Checks a stage result; an applied output (a file inside the work folder) replaces the video. */
-  private async accept(id: string, result: unknown, workDir: string, video: string): Promise<StageReport> {
+  /** Checks a stage result; an applied output (a file inside the work folder) replaces the video, which is gone after that. */
+  private async accept(id: string, result: unknown, workDir: string, video: string, probe: (file: string) => Promise<ToolResult>): Promise<StageReport> {
     const value = result as Partial<VideoStageResult> & { output?: unknown; reason?: unknown; note?: unknown } | null;
     if (value?.status === 'skipped') return { id, status: 'skipped', note: typeof value.reason === 'string' ? value.reason.slice(0, 300) : 'no reason given' };
     if (value?.status !== 'applied' || typeof value.output !== 'string') {
@@ -260,8 +262,13 @@ export class PluginHost {
     }
     const output = path.resolve(value.output);
     if (!output.startsWith(path.resolve(workDir) + path.sep)) return { id, status: 'failed', note: 'the output must be a file inside ctx.workDir' };
-    const info = await stat(output).catch(() => null);
+    // lstat: a link would point into the work folder that is about to be removed.
+    const info = await lstat(output).catch(() => null);
     if (!info?.isFile() || info.size === 0) return { id, status: 'failed', note: 'the output file is missing or empty' };
+    const streams = await probe(output);
+    if (streams.code !== 0 || !hasPictureAndSound(streams.output)) {
+      return { id, status: 'failed', note: 'the output is not a playable video with sound' };
+    }
     await renameWithRetry(output, video);
     return { id, status: 'applied', note: typeof value.note === 'string' ? value.note.slice(0, 300) : 'video replaced' };
   }
