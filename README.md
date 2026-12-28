@@ -565,7 +565,7 @@ per platform, self-test size and timeout, diagnostics sizes, the issue link, and
 timeout, 429 retry cap, spacing between messages and log tail sizes (`reportWebhook`), and the update checks
 (`update`: on/off, GitHub repository, check interval, download size limits and allowed download hosts), how
 long signed video preview links stay valid (`preview.ttlSeconds`, default 3600), size limits of what the page draws from (`scene`), beatmap covers (`covers`: on/off, addresses, timeout, size limit and
-how long to wait before asking again), the largest skin sound the page plays (`skins.maxSoundBytes`), the
+how long to wait before asking again), the largest skin sound and `skin.ini` the page reads (`skins.maxSoundBytes`, `skins.maxIniBytes`), the
 [speed profiles](#speed-profiles) (`speedProfiles`) and the stall watchdog (`render.stallTimeoutMs`, default
 120000: a render whose danser prints nothing for that long is stopped with `RENDER_STALLED`). To change them, create
 `config/local.json` with only the keys you want to override; it is merged over the defaults and ignored by

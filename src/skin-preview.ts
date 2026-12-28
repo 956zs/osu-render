@@ -1,6 +1,7 @@
 /** What the page needs to play a few circles the way an installed skin does: its pictures, sounds and skin.ini colours. */
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { appConfig } from './app-config.js';
 import { hexColor, readColors, readPairs, readSections } from './beatmap-scene.js';
 import { findInside } from './image-file.js';
 import { soundType, type SoundFile } from './sound-file.js';
@@ -82,9 +83,9 @@ export function parseSkinIni(text: string): SkinIni {
   };
 }
 
-/** `skinDir` must be the folder of an installed skin. */
-export async function readSkinPreview(skinDir: string): Promise<SkinPreview> {
-  const ini = await readIni(skinDir);
+/** `skinDir` must be the folder of an installed skin. A skin.ini larger than `maxIniBytes` counts as missing. */
+export async function readSkinPreview(skinDir: string, maxIniBytes = appConfig.skins.maxIniBytes): Promise<SkinPreview> {
+  const ini = await readIni(skinDir, maxIniBytes);
   const [found, sounds] = await Promise.all([
     Promise.all(SKIN_ELEMENTS.map(async (element) => [element, await findElement(skinDir, element, ini)] as const)),
     Promise.all(SKIN_SOUNDS.map(async (sound) => ((await findSound(skinDir, sound)) ? [sound] : []))),
@@ -93,9 +94,9 @@ export async function readSkinPreview(skinDir: string): Promise<SkinPreview> {
 }
 
 /** Path of one element's picture, or null. Only names in SKIN_ELEMENTS are looked up. */
-export async function skinElementFile(skinDir: string, element: string): Promise<string | null> {
+export async function skinElementFile(skinDir: string, element: string, maxIniBytes = appConfig.skins.maxIniBytes): Promise<string | null> {
   if (!SKIN_ELEMENTS.includes(element)) return null;
-  return (await findElement(skinDir, element, await readIni(skinDir)))?.file ?? null;
+  return (await findElement(skinDir, element, await readIni(skinDir, maxIniBytes)))?.file ?? null;
 }
 
 /** One of SKIN_SOUNDS, or null when the skin has none, it is larger than `maxBytes`, or its content is no sound. */
@@ -118,9 +119,10 @@ async function findSound(skinDir: string, sound: string): Promise<string | null>
   return null;
 }
 
-async function readIni(skinDir: string): Promise<SkinIni> {
+async function readIni(skinDir: string, maxBytes: number): Promise<SkinIni> {
   const file = await findInside(skinDir, 'skin.ini');
-  return parseSkinIni(file ? await readFile(file, 'utf8').catch(() => '') : '');
+  const fits = file !== null && await stat(file).then(({ size }) => size <= maxBytes, () => false);
+  return parseSkinIni(fits ? await readFile(file, 'utf8').catch(() => '') : '');
 }
 
 async function findElement(skinDir: string, element: string, { digitPrefix, comboPrefix }: SkinIni): Promise<{ file: string; density: 1 | 2 } | null> {

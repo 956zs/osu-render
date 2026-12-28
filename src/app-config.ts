@@ -31,7 +31,7 @@ export interface AppConfig {
     minIntervalMs: number;
     autoLogTailBytes: { failed: number; completed: number };
   };
-  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number; maxSoundBytes: number };
+  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number; maxSoundBytes: number; maxIniBytes: number };
   update: {
     enabled: boolean;
     checkOnStartup: boolean;
@@ -102,7 +102,7 @@ export function validateAppConfig(value: unknown): AppConfig {
   const reportWebhook = object(root.reportWebhook, 'reportWebhook',
     ['username', 'timeoutMs', 'retryAfterCapMs', 'minIntervalMs', 'autoLogTailBytes']);
   const autoLogTail = object(reportWebhook.autoLogTailBytes, 'reportWebhook.autoLogTailBytes', ['failed', 'completed']);
-  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength', 'maxSoundBytes']);
+  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength', 'maxSoundBytes', 'maxIniBytes']);
   const update = object(root.update, 'update', ['enabled', 'checkOnStartup', 'repo', 'checkIntervalMs', 'apiTimeoutMs',
     'downloadTimeoutMs', 'maxDownloadBytes', 'maxExtractedBytes', 'maxEntries', 'downloadHosts',
     'notesMaxChars', 'notesMaxItems', 'notesItemChars']);
@@ -163,6 +163,7 @@ export function validateAppConfig(value: unknown): AppConfig {
       maxEntries: integer(skins.maxEntries, 'skins.maxEntries', 1),
       maxNameLength: integer(skins.maxNameLength, 'skins.maxNameLength', 1),
       maxSoundBytes: integer(skins.maxSoundBytes, 'skins.maxSoundBytes', 1),
+      maxIniBytes: integer(skins.maxIniBytes, 'skins.maxIniBytes', 1),
     },
     update: {
       enabled: boolean(update.enabled, 'update.enabled'),

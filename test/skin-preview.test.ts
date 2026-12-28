@@ -47,6 +47,16 @@ test('looks up known elements only, and a digit prefix cannot leave the skin', a
   assert.equal(new Set(SKIN_ELEMENTS).size, SKIN_ELEMENTS.length);
 });
 
+test('a skin.ini over the size limit counts as missing', async () => {
+  const ini = '[Colours]\nCombo1: 255,0,0\n[Fonts]\nHitCirclePrefix: score';
+  await withSkin({ 'skin.ini': ini, 'score-1.png': PNG, 'default-1.png': PNG }, async (skin) => {
+    assert.deepEqual((await readSkinPreview(skin, ini.length)).colors, ['#ff0000']);
+    assert.equal(await skinElementFile(skin, 'default-1', ini.length), path.join(skin, 'score-1.png'));
+    assert.deepEqual((await readSkinPreview(skin, ini.length - 1)).colors, []);
+    assert.equal(await skinElementFile(skin, 'default-1', ini.length - 1), path.join(skin, 'default-1.png'));
+  });
+});
+
 test('finds the picture of the main menu as PNG or JPEG, results as animation first, and the digits of the combo', async () => {
   const files = { 'menu-background.JPG': PNG, 'hit300.png': PNG, 'hit300-0.png': PNG, 'hit0.png': PNG, 'hit100.jpg': PNG, 'score-1.png': PNG, 'score-x@2x.png': PNG };
   await withSkin(files, async (skin) => {
