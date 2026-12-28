@@ -259,6 +259,13 @@ export class RenderDatabase {
     return new Set(rows.map((row) => row.beatmapset_id));
   }
 
+  /** Maps from the local Songs folder may have no set id; the checksum always names the map of a render. */
+  activeBeatmapChecksums(): Set<string> {
+    const rows = this.db.prepare(`SELECT DISTINCT beatmap_checksum FROM renders
+      WHERE status IN (${ACTIVE_STATUSES}) AND beatmap_checksum IS NOT NULL`).all() as Array<{ beatmap_checksum: string }>;
+    return new Set(rows.map((row) => row.beatmap_checksum));
+  }
+
   expiredRenders(now: number): RenderRow[] {
     return this.db.prepare(`SELECT * FROM renders WHERE expires_at IS NOT NULL AND expires_at < ?
       AND status IN (${FINISHED_STATUSES}) AND files_deleted_at IS NULL`).all(now) as RenderRow[];

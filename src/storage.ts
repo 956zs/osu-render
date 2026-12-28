@@ -46,9 +46,10 @@ export class StorageManager {
 
   async evictBeatmaps(): Promise<void> {
     const protectedSets = this.database.activeBeatmapsetIds();
+    const protectedMaps = this.database.activeBeatmapChecksums();
     for (const beatmap of this.database.listBeatmapsLru()) {
       if (await this.freeBytes() >= this.softMinimum) return;
-      if (protectedSets.has(beatmap.beatmapset_id)) continue;
+      if (protectedSets.has(beatmap.beatmapset_id) || protectedMaps.has(beatmap.checksum)) continue;
       await rm(beatmap.map_path, { recursive: true, force: true });
       this.database.deleteBeatmap(beatmap.checksum);
     }
