@@ -25,6 +25,8 @@ import { loadPlugins } from './plugins/loader.js';
 import { PluginHost } from './plugins/host.js';
 import { redactText } from './platform.js';
 
+const SHUTDOWN_LIMIT_MS = 10_000;
+let stopping = false;
 const paths = getPaths();
 await ensureDirectories(paths);
 const database = new RenderDatabase(paths.db);
@@ -113,10 +115,7 @@ queue.start();
 void localSongs.scan(); // background: lookups use whatever is indexed so far
 const updater = new Updater({
   isBusy: () => database.activeCount() > 0,
-  restart: () => {
-    setTimeout(() => process.exit(UPDATE_EXIT_CODE), 10_000).unref(); // in case closing the server hangs
-    void shutdown('update', UPDATE_EXIT_CODE);
-  },
+  restart: () => { void shutdown('update', UPDATE_EXIT_CODE); },
 });
 const app = await createHttpServer({ database, queue, storage, preflight, preflightState, paths, reporter, updater, localSongs, plugins,
   scene: { findBeatmapFile, danserSettingsPath: paths.danserSettings },
@@ -125,6 +124,9 @@ const cleanupTimer = startCleanupScheduler(database, paths, async () => {
   await storage.cleanupTemp();
   await storage.evictBeatmaps();
 });
+// npm passes a Ctrl+C on a second time, and a closed terminal sends SIGHUP. A signal nobody listens to ends Node at once, and
+// the tools of the plugins run on alone.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { void shutdown(signal); });
 await app.listen({ host: settings.host, port: settings.port });
 log('info', 'service_started', {
   component: 'server', host: settings.host, port: settings.port,
@@ -140,6 +142,9 @@ if (appConfig.update.enabled && appConfig.update.checkOnStartup) {
 }
 
 async function shutdown(signal: string, exitCode = 0): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => process.exit(exitCode), SHUTDOWN_LIMIT_MS).unref(); // in case closing the server hangs
   log('info', 'service_stopping', { component: 'server', signal });
   clearInterval(cleanupTimer);
   // First of all: systemd and Ctrl+C end danser at the same moment.
@@ -148,6 +153,3 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   database.close();
   process.exit(exitCode);
 }
-
-process.once('SIGINT', () => { void shutdown('SIGINT'); });
-process.once('SIGTERM', () => { void shutdown('SIGTERM'); });

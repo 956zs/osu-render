@@ -38,6 +38,26 @@ test('compiled service starts with the public UI available', async () => {
   }
 });
 
+test('a signal that comes twice still ends the service in good order', { skip: process.platform === 'win32' }, async () => {
+  for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+    const dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-signal-'));
+    const child = spawn(process.execPath, ['dist/src/main.js'], {
+      cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, DATA_DIR: dataDirectory, DANSER_DIR: path.join(dataDirectory, 'danser'), DANSER_BIN: '', RENDER_ENCODER: 'libx264', PORT: '0' },
+    });
+    try {
+      await waitForStartup(child);
+      const exited = new Promise((resolve) => child.once('exit', (code, by) => resolve([code, by])));
+      child.kill(signal); child.kill(signal);
+      setTimeout(() => child.kill(signal), 5).unref();
+      assert.deepEqual(await exited, [0, null], signal);
+    } finally {
+      child.kill('SIGKILL');
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  }
+});
+
 function waitForStartup(child: ChildProcess): Promise<string> {
   return new Promise((resolve, reject) => {
     let output = '';
