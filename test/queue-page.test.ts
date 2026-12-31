@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+interface Item { id: string; status: string; videoAvailable?: boolean; filesDeleted?: boolean; completedAt?: number; estimateMs?: number | null; eta?: string | null }
+interface Groups { running: Item[]; waiting: Item[]; unfinished: Item[]; done: Item[]; earlier: Item[] }
+interface Entry { key: string; name: string; error: object | null; again: boolean }
+interface Line { files: Entry[]; open: Entry[]; failed: Entry[]; add(files: object[]): void; refuse(file: object, error: object): void; remove(key: string): void; retry(entries: Entry[]): void; next(): Promise<void> }
+interface QueuePage {
+  groupsOf(items: Item[]): Groups;
+  followed(items: Item[]): Item | null;
+  etaSeconds(eta: unknown): number | null;
+  secondsLeft(groups: Partial<Groups>, parallel?: number): number | null;
+  moved(ids: string[], id: string, place: number): string[];
+  changesBetween(before: object | null, after: object): object;
+  UploadLine: new (options: { send(file: { name: string }): Promise<object>; onChange(): void; onSent(id: string, entry: Entry, wanted: boolean): void; retryMs?: number }) => Line;
+}
+// The page has no bundler: public/queue.js is imported here as the browser imports it.
+const page = await import(pathToFileURL(path.resolve('public/queue.js')).href) as QueuePage;
+
+const item = (id: string, status: string, more: Partial<Item> = {}): Item => ({ id, status, filesDeleted: false, videoAvailable: status === 'completed', ...more });
+const until = async (done: () => boolean): Promise<void> => { for (let tries = 0; !done() && tries < 200; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done()); };
+
+test('renders are listed by what can be done with them', () => {
+  const groups = page.groupsOf([
+    item('r', 'rendering'), item('f', 'finalizing'), item('q', 'queued'), item('u', 'uploaded'), item('s', 'resolving'), item('w', 'downloading'),
+    item('done', 'completed'), item('gone', 'completed', { videoAvailable: false, filesDeleted: true }),
+    item('bad', 'failed'), item('stopped', 'cancelled'), item('cleared', 'cancelled', { filesDeleted: true }),
+  ]);
+  assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([name, items]) => [name, (items as Item[]).map(({ id }) => id)])),
+    { running: ['r', 'f'], waiting: ['q', 'u', 's', 'w'], unfinished: ['bad', 'stopped'], done: ['done'], earlier: ['gone'] });
+  assert.deepEqual(page.groupsOf([]), { running: [], waiting: [], unfinished: [], done: [], earlier: [] });
+});
+
+test('without a choice the page follows danser, then the next render, then the last one that ended', () => {
+  const [running, waiting, done, bad] = [item('r', 'rendering'), item('w', 'queued'), item('d', 'completed', { completedAt: 5 }), item('b', 'failed', { completedAt: 9 })];
+  assert.equal(page.followed([done, waiting, running])?.id, 'r');
+  assert.equal(page.followed([done, waiting])?.id, 'w');
+  assert.equal(page.followed([done, bad])?.id, 'b');
+  assert.equal(page.followed([{ ...done, completedAt: 10 }, bad])?.id, 'd');
+  assert.equal(page.followed([item('gone', 'completed', { videoAvailable: false })]), null);
+  assert.equal(page.followed([]), null);
+});
+
+test('time left in both ways danser writes it', () => {
+  for (const [eta, seconds] of [['1m5s', 65], ['59s', 59], ['1h2m3s', 3723], ['2:03', 123], ['1:02:03', 3723], [' 0s ', 0], ['', null], ['soon', null], [null, null], [5, null]] as const) {
+    assert.equal(page.etaSeconds(eta), seconds, String(eta));
+  }
+});
+
+test('the time of the whole queue counts unknown maps as average ones', () => {
+  const waiting = [item('a', 'queued', { estimateMs: 60_000 }), item('b', 'queued', { estimateMs: 120_000 }), item('c', 'resolving', { estimateMs: null })];
+  assert.equal(page.secondsLeft({ running: [], waiting }), 270);
+  assert.equal(page.secondsLeft({ running: [item('r', 'rendering', { eta: '30s' })], waiting }), 300);
+  assert.equal(page.secondsLeft({ running: [item('r', 'rendering', { eta: '30s' })], waiting }, 2), 150);
+  assert.equal(page.secondsLeft({ running: [], waiting: [item('c', 'resolving', { estimateMs: null })] }), null);
+  assert.equal(page.secondsLeft({ running: [], waiting: [] }), null);
+});
+
+test('one render moves, the others keep their order', () => {
+  assert.deepEqual(page.moved(['a', 'b', 'c', 'd'], 'c', 0), ['c', 'a', 'b', 'd']);
+  assert.deepEqual(page.moved(['a', 'b', 'c', 'd'], 'a', 2), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(page.moved(['a', 'b'], 'a', 99), ['b', 'a']);
+  assert.deepEqual(page.moved(['a', 'b'], 'b', -5), ['b', 'a']);
+  assert.deepEqual(page.moved(['a', 'b'], 'x', 0), ['a', 'b']);
+});
+
+test('only settings that changed are sent', () => {
+  assert.deepEqual(page.changesBetween({ a: 1, b: { x: 1 }, c: true }, { a: 1, b: { x: 2 }, c: true }), { b: { x: 2 } });
+  assert.deepEqual(page.changesBetween({ a: 1 }, { a: 1 }), {});
+  assert.deepEqual(page.changesBetween(null, { a: 1 }), { a: 1 });
+});
+
+function uploads(answers: Record<string, Array<object | Error>>, retryMs = 5) {
+  const sent: string[] = [];
+  const done: Array<[string, string, boolean]> = [];
+  let atOnce = 0;
+  let most = 0;
+  const line = new page.UploadLine({
+    retryMs, onChange: () => undefined, onSent: (id, entry, wanted) => { done.push([id, entry.name, wanted]); },
+    send: async (file) => {
+      sent.push(file.name); atOnce += 1; most = Math.max(most, atOnce);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      atOnce -= 1;
+      const answer = answers[file.name]?.shift() ?? { id: `id-${file.name}` };
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  });
+  return { line, sent, done, most: () => most };
+}
+const files = (...names: string[]): object[] => names.map((name) => ({ name }));
+
+test('files are sent one after the other, and a broken one does not stop the rest', async () => {
+  const { line, sent, done, most } = uploads({ b: [{ error: { code: 'INVALID_REPLAY' }, status: 400 }] });
+  line.add(files('a', 'b', 'c'));
+  await until(() => done.length === 2);
+  assert.deepEqual(sent, ['a', 'b', 'c']);
+  assert.equal(most(), 1);
+  assert.deepEqual(line.failed.map((entry) => [entry.name, entry.again]), [['b', false]], 'the same file would fail again');
+  assert.deepEqual(line.open, []);
+});
+
+test('a full server gets the same file again after a while, in the same order', async () => {
+  const { line, sent, done } = uploads({ a: [{ error: { code: 'QUEUE_FULL' }, status: 429 }, { error: { code: 'TOO_MANY_REQUESTS' }, status: 429 }] });
+  line.add(files('a', 'b'));
+  await until(() => done.length === 2);
+  assert.deepEqual(sent, ['a', 'a', 'a', 'b']);
+  assert.deepEqual(line.files, []);
+});
+
+test('without a connection the files stay and can be sent again', async () => {
+  const { line, done } = uploads({ a: [new Error('offline')], b: [{ error: { code: 'STORAGE_LOW' }, status: 507 }] });
+  line.add(files('a', 'b'));
+  await until(() => line.failed.length === 2);
+  assert.deepEqual(line.failed.map((entry) => entry.again), [true, true]);
+  line.retry(line.failed);
+  await until(() => done.length === 2);
+  assert.deepEqual(done.map(([, name]) => name), ['a', 'b']);
+});
+
+test('a missing token stops the line until it goes on', async () => {
+  const { line, sent, done } = uploads({ a: [{ error: { code: 'UNAUTHORIZED' }, status: 401 }] });
+  line.add(files('a', 'b'));
+  await until(() => sent.length === 1 && line.open.length === 2);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(sent, ['a']);
+  await line.next();
+  await until(() => done.length === 2);
+});
+
+test('a file removed while it is sent says so, a refused one is never sent', async () => {
+  const { line, sent, done } = uploads({});
+  line.add(files('a'));
+  line.remove(line.files[0].key);
+  line.refuse({ name: 'x.zip' }, { code: 'INVALID_REPLAY' });
+  await until(() => done.length === 1);
+  assert.deepEqual(done, [['id-a', 'a', false]]);
+  assert.deepEqual([sent, line.failed.map((entry) => entry.name)], [['a'], ['x.zip']]);
+});
