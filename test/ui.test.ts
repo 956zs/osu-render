@@ -4,8 +4,8 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { DEFAULT_RENDER_OPTIONS } from '../src/render-options.js';
 
-const ROUTES = ['render', 'history', 'skins', 'diagnostics'];
-const STEPS = ['uploaded', 'resolving', 'downloading', 'queued', 'rendering', 'completed'];
+const ROUTES = ['render', 'skins', 'diagnostics'];
+const GROUPS = ['running', 'waiting', 'unfinished', 'done', 'earlier'];
 
 async function page(): Promise<{ markup: string; script: string; css: string }> {
   const [markup, script, css] = await Promise.all(['index.html', 'app.js', 'app.css']
@@ -19,8 +19,8 @@ function startTag(markup: string, id: string): string {
   return tag[0];
 }
 
-function section(markup: string, id: string): string {
-  const body = new RegExp(`<section\\b[^>]*\\sid="${id}"[^>]*>([\\s\\S]*?)\\n    </section>`).exec(markup)?.[1];
+function section(markup: string, id: string, indent = '    '): string {
+  const body = new RegExp(`<section\\b[^>]*\\sid="${id}"[^>]*>([\\s\\S]*?)\\n${indent}</section>`).exec(markup)?.[1];
   assert.ok(body, `section #${id} is missing`);
   return body;
 }
@@ -75,27 +75,40 @@ test('render option controls map one-to-one to the allowlisted options and their
 test('render options are collected from the data-option controls only', async () => {
   const { script } = await page();
   assert.match(script, /const optionControls = \[\.\.\.document\.querySelectorAll\('\[data-option\]'\)\];/);
-  const body = /function renderOptions\(\) \{([\s\S]*?)\n\}/.exec(script)?.[1] ?? '';
+  const body = functionBody(script, 'renderOptions');
   assert.match(body, /for \(const control of optionControls\)/);
   assert.match(body, /options\[key\] = control\.checked/);
   assert.match(body, /if \(control\.checked\) options\[key\] = control\.value/);
-  assert.match(script, /form\.append\('options', JSON\.stringify\(renderOptions\(\)\)\)/);
+  assert.match(script, /form\.append\('options', JSON\.stringify\(options\)\)/);
   assert.match(script, /form\.append\('replay', file\)/);
 });
 
-test('one navigation links the four sections by hash routes, on the phone too', async () => {
+test('one navigation links the sections by hash routes, on the phone too', async () => {
   const { markup, script, css } = await page();
-  const nav = /<nav class="nav" id="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(markup)?.[1] ?? '';
+  const nav = /<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/.exec(markup)?.[1] ?? '';
   const links = [...nav.matchAll(/<a href="#\/(\w+)" data-route="(\w+)" data-i18n="nav\.(\w+)">/g)];
   assert.deepEqual(links.map((match) => match[1]), ROUTES);
   for (const match of links) { assert.equal(match[1], match[2]); assert.equal(match[1], match[3]); }
   assert.equal((markup.match(/<nav\b/g) ?? []).length, 1);
-  for (const route of ROUTES) assert.match(startTag(markup, `view-${route}`), new RegExp(`data-view="${route}"`));
-  assert.match(script, /const ROUTES = \['render', 'history', 'skins', 'diagnostics'\];/);
+  for (const route of ROUTES) startTag(markup, `view-${route}`);
+  assert.match(script, /const ROUTES = \['render', 'skins', 'diagnostics'\];/);
   assert.match(script, /window\.addEventListener\('hashchange'/);
   assert.match(script, /tab\.setAttribute\('aria-current', 'page'\)/);
   const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
   assert.doesNotMatch(phone, /\.nav[^{]*\{[^}]*display: none/);
+});
+
+test('an address names a page and at most one render; anything else is the queue', async () => {
+  const { script } = await page();
+  const read = (hash: string) => {
+    const { name, id } = pageFunction<() => { name: string; id: string | null }>(script, 'readHash', { ROUTES, DEFAULT_ROUTE: 'render', window: { location: { hash } } })();
+    return [name, id];
+  };
+  const id = '11111111-1111-4111-8111-111111111111';
+  assert.deepEqual(read(`#/render/${id}`), ['render', id]);
+  assert.deepEqual(read('#/skins'), ['skins', null]);
+  assert.deepEqual(read(`#/skins/${id}`), ['skins', null]);
+  for (const other of ['', '#/', '#/history', '#/render/../../x', '#/render/<b>', '#/constructor']) assert.deepEqual(read(other), ['render', null], other);
 });
 
 test('renderer problems, updates and the languages show in the header, the full status in diagnostics', async () => {
@@ -104,10 +117,7 @@ test('renderer problems, updates and the languages show in the header, the full 
   assert.match(startTag(header, 'rendererNotice'), /href="#\/diagnostics" hidden/);
   assert.match(startTag(header, 'updateOpen'), /aria-controls="updateBanner" hidden/);
   assert.match(startTag(header, 'updateBanner'), /role="status"/);
-  assert.match(startTag(header, 'language'), /role="group"/);
-  const languages = [...header.matchAll(/<button type="button" data-lang="([\w-]+)" lang="([\w-]+)" aria-label="([^"]+)"/g)];
-  assert.deepEqual(languages.map((match) => match[1]), ['en', 'zh-TW', 'es']);
-  for (const match of languages) assert.equal(match[1], match[2]);
+  assert.match(startTag(header, 'language'), /^<select [^>]*aria-label="Language"/);
   const diagnostics = section(markup, 'view-diagnostics');
   const status = startTag(diagnostics, 'rendererStatus');
   assert.match(status, /aria-live="polite"/);
@@ -128,23 +138,38 @@ test('update panel lists the release note bullets as text under "What\'s new" ne
   assert.match(script, /updateWhatsNew\.hidden = notes\.length === 0;/);
 });
 
-test('render tab has the file button, the settings used most, all settings and presets', async () => {
+test('many replays can be chosen at once, and the settings stand next to the render', async () => {
   const { markup, script } = await page();
+  assert.match(startTag(markup, 'file'), /type="file" accept="\.osr" multiple hidden/);
   const render = section(markup, 'view-render');
-  assert.match(startTag(render, 'file'), /type="file" accept="\.osr"/);
-  const quick = /<div class="quick">[\s\S]*?\n          <\/div>/.exec(render)?.[0] ?? '';
-  for (const id of ['skin', 'resolution', 'speedProfile', 'skipIntro', 'backgroundDim']) {
-    assert.ok(quick.includes(`id="${id}"`), `${id} is in quick settings`);
+  const settings = /<aside class="settings"[\s\S]*?<\/aside>/.exec(render)?.[0] ?? '';
+  for (const id of ['skin', 'resolution-1080p', 'speedProfile-balanced', 'skipIntro', 'backgroundDim', 'settingsTarget', 'moreSettings', 'presetsOpen']) {
+    assert.ok(settings.includes(`id="${id}"`), `${id} is in the column`);
   }
+  assert.match(startTag(render, 'settingsOpen'), /aria-expanded="false" aria-controls="settings"/);
   for (const id of ['settingsDrawer', 'presetsDialog']) assert.match(startTag(render, id), /^<dialog /);
   assert.match(startTag(render, 'settingsSearch'), /type="search"/);
-  for (const id of ['moreSettings', 'presetsOpen', 'presetsClose', 'presetReset', 'drawerClose']) assert.match(startTag(render, id), /^<button type="button"/);
+  for (const id of ['presetsClose', 'presetReset', 'drawerClose', 'chooseReplays']) assert.match(startTag(render, id), /^<button type="button"/);
   assert.match(startTag(render, 'presetSave'), /^<button type="submit"/);
   startTag(render, 'presetList');
   assert.match(script, /const PRESETS_STORAGE_KEY = 'renderPresets';/);
-  assert.match(script, /applyOptions\(DEFAULT_OPTIONS\)/);
+  assert.match(script, /chooseOptions\(DEFAULT_OPTIONS\)/);
   assert.match(script, /drawer\.showModal\(\)/);
   assert.match(script, /presetsDialog\.showModal\(\)/);
+});
+
+test('the queue has a list for everything that can be done with a render', async () => {
+  const { markup, script } = await page();
+  const queue = section(markup, 'queue', '        ');
+  for (const name of GROUPS) {
+    assert.match(startTag(queue, `${name}Group`), /\shidden/, 'no empty list shows');
+    assert.match(startTag(queue, `${name}Rows`), /^<[ou]l /);
+  }
+  for (const id of ['cancelAll', 'retryAll', 'clearUnfinished', 'downloadAll', 'showMore']) assert.match(startTag(queue, id), /^<button type="button"/);
+  for (const id of ['queueStatus', 'queueSpoken']) assert.match(startTag(queue, id), /aria-live="polite"/);
+  assert.match(functionBody(script, 'cancelWaiting'), /change\(null, '\/api\/queue', 'DELETE'\)/);
+  assert.match(functionBody(script, 'moveTo'), /change\(id, '\/api\/queue', 'PUT', \{ order \}\)/);
+  assert.match(functionBody(script, 'renderAgain'), /\/again`, 'POST'/);
 });
 
 test('the token field appears only when the server asks for a token', async () => {
@@ -164,124 +189,70 @@ test('a token form opened by hand stays until it is sent, and says nothing is wr
   assert.match(functionBody(script, 'useToken'), /changingToken = false;/);
 });
 
-test('a render shows its stages, a live status, progress with the time left, and the video in place', async () => {
+test('the render on the screen has a live status, its progress and its actions', async () => {
   const { markup, script } = await page();
   const job = section(markup, 'view-render');
-  assert.deepEqual([...job.matchAll(/<li data-step="(\w+)">/g)].map((match) => match[1]), STEPS);
   assert.match(startTag(job, 'jobStatus'), /aria-live="polite"/);
   assert.match(startTag(job, 'progress'), /role="progressbar"/);
   assert.match(startTag(job, 'seek'), /type="range"/);
   assert.match(startTag(markup, 'jobVideo'), /^<video /);
-  for (const id of ['download', 'retry', 'cancel', 'another', 'detailsOpen', 'detailsClose', 'playToggle', 'muteToggle', 'fullscreen']) assert.match(startTag(job, id), /^<button type="button"/);
-  assert.match(script, /data\.speed\.toFixed\(2\)/);
-  assert.match(script, /t\('job\.timeLeft', \{ time: remaining\(data\.eta\) \}\)/);
-  assert.match(script, /typeof data\?\.previewUrl === 'string'/);
-  assert.match(script, /storageSet\(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId\)/);
-  assert.match(script, /api\(`\/api\/renders\/\$\{jobId\}`, \{ method: 'DELETE' \}\)/);
-});
-
-test('history tab lists renders with watch, download and delete actions', async () => {
-  const { markup, script } = await page();
-  const history = section(markup, 'view-history');
-  assert.match(startTag(history, 'historyRefresh'), /^<button type="button"/);
-  assert.match(startTag(history, 'historyStatus'), /aria-live="polite"/);
-  assert.match(startTag(history, 'historyList'), /^<ul /);
-  startTag(history, 'historyEmpty');
-  assert.match(script, /api\(`\/api\/renders\?limit=\$\{HISTORY_LIMIT\}`/);
-  assert.match(script, /api\(`\/api\/renders\/\$\{id\}\/files`, \{ method: 'DELETE' \}\)/);
-  assert.match(script, /window\.confirm\(t\('history\.confirmDelete'\)\)/);
-  assert.match(script, /iconButton\('i-play', t\('history\.preview'\)/);
-  assert.match(script, /iconButton\('i-dl', t\('history\.download'\)/);
+  for (const id of ['download', 'retry', 'again', 'cancel', 'goFirst', 'remove', 'deleteFiles', 'detailsOpen', 'playToggle', 'muteToggle', 'fullscreen']) assert.match(startTag(job, id), /^<button type="button"/);
+  assert.match(script, /t\('job\.timeLeft', \{ time: spokenDuration\(seconds\) \}\)/);
+  assert.match(script, /window\.confirm\(t\('job\.confirmDelete'\)\)/);
+  assert.match(functionBody(script, 'removeRender'), /\/files`, 'DELETE'\)/);
 });
 
 test('in full screen the browser controls get the clicks and the keys', async () => {
-  const { script, css } = await page();
-  assert.match(script, /surface\.addEventListener\('click', \(\) => \{ if \([^)]*!jobVideo\.controls\) toggleFilm\(\); \}\)/);
+  const { script } = await page();
+  assert.match(script, /if \([^)]*!jobVideo\.controls\) toggleFilm\(\);/);
   assert.match(script, /if \(jobVideo\.controls\) jobVideo\.focus\(\);/);
-  assert.match(css, /\.film:fullscreen \{ object-position: 50% 50%; \}/);
-});
-
-test('controls that are faded out take no taps but a click of the mouse that rests on them, and the tap that wakes them presses nothing', async () => {
-  const { script, css } = await page();
-  assert.match(css, /body\[data-film="running"\]:not\(\[data-pointer="mouse"\]\) :is\(\.top, \.view\.foot\) :is\([^)]*\.seek\) \{ pointer-events: none; \}/);
-  assert.equal(css.match(/data-film="running"[^{]*\{[^}]*pointer-events: none/g)?.length, 1, 'no other rule takes the mouse away');
-  assert.match(script, /if \(input\.pointerType\) document\.body\.dataset\.pointer = input\.pointerType;\n  if \(!isTapOnFilm\(input\)\) wakeFilm\(\);/);
-  assert.match(functionBody(script, 'isTapOnFilm'), /dataset\.film === 'running'[\s\S]*event\.pointerType !== 'mouse'/);
-  assert.match(script, /window\.addEventListener\('click', \(event\) => \{\n  if \(document\.body\.dataset\.film !== 'running' \|\| !event\.detail\) return;\n  event\.stopPropagation\(\); event\.preventDefault\(\); wakeFilm\(\);\n\}, true\);/);
-});
-
-test('the ground under the words stays while seeking, and the drawn play makes room for the video on a phone', async () => {
-  const { script, css } = await page();
-  const film = functionBody(script, 'renderFilm');
-  assert.match(film, /jobVideo\.seeking && jobVideo\.classList\.contains\('ready'\)/);
-  assert.match(film, /stageBox\.dataset\.covered = String\(!filmShade\.hidden\);/);
-  const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
-  assert.match(phone, /\.stage\[data-covered="true"\] canvas \{ visibility: hidden; \}/);
 });
 
 test('a video whose link ran out plays on, one that is gone gives the map and a message back', async () => {
   const { script } = await page();
-  const refresh = functionBody(script, 'refreshVideoSource');
-  assert.match(refresh, /if \(!retried\) await pollJob\(\);/, 'the render itself is asked again');
-  assert.match(refresh, /if \(wanted\) startFilm\(\);/);
   assert.match(script, /async function refreshVideoSource\(wanted = filmWanted\)/, 'a failed video is paused already when it says so');
   assert.match(script, /jobVideo\.addEventListener\('pause', \(\) => \{ if \(!jobVideo\.error\) filmWanted = false; \}\);/);
-  assert.match(refresh, /if \(wanted\) \{ jobProblem = [^;]*; renderJob\(\); \}/);
   assert.match(functionBody(script, 'toggleFilm'), /jobVideo\.dataset\.retried = 'false';/);
-  assert.match(functionBody(script, 'deleteHistoryFiles'), /if \(id === jobId\) pollJob\(\);/);
 });
 
 test('a new link that arrives after the page was left does not start the video there', async () => {
   const { script } = await page();
-  const refresh = async (leaves: boolean, offline = false) => {
+  const refresh = async (change: { leaves?: boolean; offline?: boolean; retried?: boolean; other?: boolean } = {}) => {
     const around = {
-      jobId: 'a', jobVideoUrl: '/video?old', jobProblem: null as { key: string } | null, jobOffline: false, route: 'render', filmWanted: true, started: 0, drawn: 0,
-      jobVideo: { currentTime: 7, dataset: { retried: 'false' }, src: '', pause: () => undefined },
-      pollJob: async () => {
-        around.jobVideoUrl = '/video?new'; around.jobOffline = offline;
-        if (leaves) around.route = 'history';
+      shownId: 'a', jobVideoUrl: '/video?old' as string | null, jobProblem: null as { key: string } | null, offline: false, route: 'render', filmWanted: true, started: 0, drawn: 0, asked: 0,
+      jobVideo: { currentTime: 7, dataset: { retried: String(Boolean(change.retried)) }, src: '', pause: () => undefined },
+      freshVideoUrl: async () => {
+        around.asked += 1;
+        if (change.leaves) around.route = 'skins';
+        if (change.other) around.shownId = 'b';
+        around.offline = Boolean(change.offline);
+        return change.offline ? null : '/video?new';
       },
-      startFilm: () => { around.started += 1; },
-      renderJob: () => { around.drawn += 1; },
+      startFilm: () => { around.started += 1; }, showFilm: () => undefined, renderJob: () => { around.drawn += 1; }, loadQueue: () => undefined,
     };
     await pageFunction<() => Promise<void>>(script, 'refreshVideoSource', around)();
     return around;
   };
-  const stayed = await refresh(false);
+  const stayed = await refresh();
   assert.deepEqual([stayed.started, stayed.jobVideo.src, stayed.jobVideo.currentTime], [1, '/video?new', 7]);
-  const left = await refresh(true);
+  const left = await refresh({ leaves: true });
   assert.deepEqual([left.started, left.jobVideo.src], [0, '/video?new'], 'loaded for later, not played');
-  assert.equal((await refresh(false, true)).jobProblem?.key, 'job.unreachable');
-  assert.equal((await refresh(true, true)).jobProblem, null, 'nobody waits for the video any more');
+  assert.deepEqual([(await refresh({ other: true })).started, (await refresh({ other: true })).jobVideo.src], [0, ''], 'another render is on the screen');
+  assert.equal((await refresh({ offline: true })).jobProblem?.key, 'job.unreachable');
+  assert.equal((await refresh({ leaves: true, offline: true })).jobProblem, null, 'nobody waits for the video any more');
+  const twice = await refresh({ retried: true });
+  assert.deepEqual([twice.asked, twice.started, twice.jobProblem?.key], [0, 0, 'errors.RENDER_EXPIRED'], 'one new link for each press');
 });
 
-test('a finished video that does not play never offers a new render of the replay', async () => {
+test('a render that failed because of its file is not offered again', async () => {
   const { script } = await page();
   const fileErrors = /^const FILE_ERRORS = (\[.*\]);$/m.exec(script)?.[1]?.match(/\w+/g);
-  const needsRender = pageFunction<(status: string | null, completed: boolean, problem: object | null) => boolean>(script, 'needsRender', { FILE_ERRORS: fileErrors });
-  for (const problem of [null, { key: 'errors.INTERNAL_ERROR' }, { key: 'job.unreachable' }, { code: 'INTERNAL_ERROR' }]) {
-    assert.equal(needsRender('completed', true, problem), false, JSON.stringify(problem));
-  }
-  assert.equal(needsRender('completed', true, { code: 'RENDER_EXPIRED' }), true, 'the video was deleted');
-  assert.equal(needsRender('completed', true, { key: 'job.notFound' }), true, 'the render was deleted');
-  assert.equal(needsRender('failed', false, { code: 'RENDER_TIMEOUT' }), true);
-  assert.equal(needsRender('cancelled', false, null), true);
-  assert.equal(needsRender(null, false, { key: 'job.uploadFailed' }), true);
-  assert.equal(needsRender('failed', false, { code: 'INVALID_REPLAY' }), false, 'the same file fails again');
-  assert.equal(needsRender('rendering', false, null), false);
-  assert.match(functionBody(script, 'renderJob'), /retryButton\.hidden = !lastFile \|\| !needsRender\(status, completed, problem\);/);
-  assert.match(functionBody(script, 'refreshVideoSource'), /if \([^\n]*jobProblem\?\.key === 'job\.notFound'\) return;/, 'its message stays');
-});
-
-test('watching an old render does not make the Render tab forget the one that is running', async () => {
-  const { script } = await page();
-  assert.match(functionBody(script, 'renderHash'), /const id = runningId \?\? jobId;/);
-  const open = functionBody(script, 'openJob');
-  assert.match(open, /^\n  if \(currentJob && !TERMINAL_STATUSES\.includes\(currentJob\.status\)\) runningId = jobId;\n  leaveJob\(\);/);
-  assert.match(open, /storageSet\(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId \?\? id\)/);
-  assert.match(functionBody(script, 'restoreJob'), /else if \(at\.id !== stored\) runningId = stored;/);
-  assert.match(functionBody(script, 'pollJob'), /if \(id === runningId\) releaseRenderTab\(\);/);
-  assert.match(functionBody(script, 'loadHistory'), /item\.id === runningId && TERMINAL_STATUSES\.includes\(item\.status\)\)\) releaseRenderTab\(\);/);
+  const canRetry = pageFunction<(item: object) => boolean>(script, 'canRetry', { FILE_ERRORS: fileErrors });
+  assert.equal(canRetry({ error: { code: 'RENDER_TIMEOUT' } }), true);
+  assert.equal(canRetry({ error: null }), true, 'cancelled');
+  for (const code of ['INVALID_REPLAY', 'UNSUPPORTED_MODE']) assert.equal(canRetry({ error: { code } }), false, code);
+  assert.equal(canRetry({ upload: { again: true }, error: { code: 'INVALID_REPLAY' } }), true, 'the upload knows');
+  assert.equal(canRetry({ upload: { again: false } }), false);
 });
 
 test('the video has a volume next to the mute button that is kept for the next one', async () => {
@@ -309,40 +280,18 @@ test('the mute button brings back the volume from before a drag down to nothing'
   assert.deepEqual(untouched.jobVideo, { volume: 0.5, muted: true }, 'set by a tool that presses nothing');
 });
 
-test('history rows say which difficulty it was, and their Play plays', async () => {
-  const { script } = await page();
-  assert.match(functionBody(script, 'historyLine'), /\[item\.beatmap\?\.version, ''\],\n    \[item\.player, ''\],/);
-  assert.match(functionBody(script, 'renderBand'), /iconButton\('i-play', t\('history\.preview'\), 'glass round', watch\)/);
-  assert.match(functionBody(script, 'renderJob'), /playWanted\(\);/);
-  assert.match(functionBody(script, 'showRoute'), /playWanted\(\);/);
-  assert.match(functionBody(script, 'playWanted'), /if \(wanted\) toggleFilm\(\);/);
-});
-
-test('the score of the play leaves the screen with the render page', async () => {
-  const { script } = await page();
-  assert.match(functionBody(script, 'showRoute'), /if \(route !== 'render'\) \{[^}]*score\.hidden = true;/);
-  assert.match(functionBody(script, 'renderScore'), /const play = route === 'render'/);
-});
-
 test('skins tab lists skins and uploads .osk files', async () => {
   const { markup, script } = await page();
   const skins = section(markup, 'view-skins');
-  assert.match(startTag(skins, 'skinFile'), /type="file" accept="\.osk"/);
+  assert.match(startTag(markup, 'skinFile'), /type="file" accept="\.osk"/);
   assert.match(startTag(skins, 'skinStatus'), /aria-live="polite"/);
   assert.match(startTag(skins, 'skinList'), /^<ul /);
-  assert.match(startTag(skins, 'skinDrop'), /^<label /);
+  assert.match(startTag(skins, 'skinUse'), /^<button type="button"/);
   assert.match(markup, /<option value="default" selected data-i18n="settings\.skin\.default">/);
   assert.match(script, /api\('\/api\/skins', \{ cache: 'no-store' \}\)/);
   assert.match(script, /form\.append\('skin', file\)/);
   assert.match(script, /api\('\/api\/skins', \{ method: 'POST', body: form \}\)/);
   assert.match(script, /api\(`\/api\/skins\/\$\{encodeURIComponent\(name\)\}/);
-});
-
-test('the chosen skin is in sight when the page of the skins opens, and a wheel moves the row', async () => {
-  const { script } = await page();
-  assert.match(functionBody(script, 'showRoute'), /if \(route === 'skins'\) \{ renderSkins\(\); showChosenSkin\(\); \}/);
-  assert.match(functionBody(script, 'renderSkins'), /if \(changed\) showChosenSkin\(\);/);
-  assert.match(script, /skinList\.addEventListener\('wheel', [\s\S]*?skinList\.scrollLeft \+= event\.deltaY;[\s\S]*?\{ passive: false \}\);/);
 });
 
 test('diagnostics tab offers report actions and renderer details', async () => {
@@ -379,7 +328,7 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(css, /@import|url\(\s*["']?(?:https?:)?\/\//);
   assert.deepEqual(css.match(/url\([^)]*\)/g), ['url("/mona-sans.woff2")'], 'the typeface is a file of this server');
   const imports = [...script.matchAll(/^import .* from '\.(\/[\w-]+\.js)';$/gm)].map((match) => match[1]);
-  assert.deepEqual(imports, ['/practice.js', '/scene.js', '/skin-parts.js', '/skin-sounds.js']);
+  assert.deepEqual(imports, ['/practice.js', '/queue.js', '/scene.js', '/skin-parts.js', '/skin-sounds.js']);
   assert.equal(script.match(/^import .*$/gm)?.length, imports.length);
   const server = await readFile('src/http.ts', 'utf8');
   for (const file of imports) assert.ok(server.includes(`'${file}': ['${file.slice(1)}'`), `the server hands out ${file}`);
@@ -389,23 +338,25 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(markup, /`/);
 });
 
-test('long names of skins and presets stay on one line and in their column', async () => {
+test('long names of renders, skins and presets stay on one line and in their column', async () => {
   const { css } = await page();
-  const select = /^\.pick select \{([^}]*)\}/m.exec(css)?.[1] ?? '';
-  for (const rule of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap']) assert.ok(select.includes(rule), rule);
-  assert.match(css, /@supports \(appearance: base-select\) \{[\s\S]*?\n  \.pick select \{ display: -webkit-box; [^}]*-webkit-line-clamp: 1;/);
+  for (const selector of ['.words b, .line', '.sign span', '.presets li > button:first-child']) {
+    const rules = css.split('\n').filter((line) => line.startsWith(`${selector} {`)).join(' ');
+    for (const rule of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap']) assert.ok(rules.includes(rule), `${selector}: ${rule}`);
+  }
   assert.match(css, /^\.presets \{ display: grid; grid-template-columns: minmax\(0, 1fr\); \}/m);
+});
+
+test('a button that only shows under the mouse does not hide from a keyboard or a phone', async () => {
+  const { css } = await page();
+  assert.match(css, /\.entry:is\(:hover, :focus-within\) \.act\[data-group="waiting"\] \{ opacity: 1; \}/);
+  const touch = /@media \(hover: none\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+  assert.match(touch, /\.act\[data-group="waiting"\] \{ display: none; \}/, 'an invisible button takes no taps');
 });
 
 test('no line of words is set tighter than its letters allow', async () => {
   const { css } = await page();
   for (const [, spacing] of css.matchAll(/letter-spacing: -([.\d]+)em/g)) assert.ok(Number(spacing) <= 0.035, `-${spacing}em`);
-});
-
-test('the play keeps clear of the title on every page that shows one', async () => {
-  const { script } = await page();
-  assert.match(functionBody(script, 'syncInsets'), /\[renderTitle, jobHeading, skinsTitle, diagnosticsTitle\]\.find\(\(title\) => title\.offsetParent !== null\)/);
-  assert.match(script, /for \(const words of \[renderIdle, jobView, skinsTitle, skinStatus, rendererFacts, diagStatus\]\) wordSizes\.observe\(words\);/);
 });
 
 test('motion respects prefers-reduced-motion and focus stays visible', async () => {

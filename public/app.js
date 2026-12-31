@@ -1,79 +1,74 @@
 // osu-render web UI. Plain ES modules, no build step: every dynamic text goes through textContent or DOM APIs.
-// The picture behind everything is the user's own map and replay, drawn by scene.js; this file decides what it shows.
+// The queue stands on the left, the render on the screen in the middle, its settings on the right. What the picture
+// looks like is up to scene.js, how renders are grouped to queue.js; this file decides what is shown.
 import { Hands, practiceScene } from './practice.js';
-import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan, songTime } from './scene.js';
+import { ENDED_STATUSES, RUNNING_STATUSES, UploadLine, WAITING_STATUSES, changesBetween, etaSeconds, followed, groupsOf, moved, namesOfFile, secondsLeft } from './queue.js';
+import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan } from './scene.js';
 import { skinParts } from './skin-parts.js';
 import { SkinSounds } from './skin-sounds.js';
 
 const $ = (selector) => document.querySelector(selector);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const ROUTES = ['render', 'history', 'skins', 'diagnostics'];
+const ROUTES = ['render', 'skins', 'diagnostics'];
 const DEFAULT_ROUTE = 'render';
-const PICTURE_ROUTES = ['render', 'skins', 'diagnostics'];
 const FALLBACK_LANGUAGE = 'en';
 const LANGUAGE_STORAGE_KEY = 'language';
 const TOKEN_STORAGE_KEY = 'serviceToken';
-const ACTIVE_JOB_STORAGE_KEY = 'activeJob';
 const PRESETS_STORAGE_KEY = 'renderPresets';
 const LAST_OPTIONS_STORAGE_KEY = 'lastRenderOptions';
 const UPDATE_STORAGE_KEY = 'updateTarget';
 const VOLUME_STORAGE_KEY = 'playerVolume';
+const DOWNLOADED_STORAGE_KEY = 'downloadedRenders';
 const HEALTH_REFRESH_MS = 30_000;
 const UPDATE_REFRESH_MS = 10 * 60_000;
-const JOB_POLL_MS = 1500;
-const HISTORY_POLL_MS = 4000;
-const HISTORY_LIMIT = 20;
+const RUNNING_POLL_MS = 1500;
+const WAITING_POLL_MS = 3000;
+const HIDDEN_POLL_MS = 6000;
+const OFFLINE_POLL_MS = 4000;
+/** The server's own limits: 100 unfinished renders of one client, 200 rows in one answer. */
+const LIST_LIMITS = [100, 200];
 const UPDATE_POLL_MS = 2000;
 const UPDATE_RESTART_TIMEOUT_MS = 10 * 60_000;
+/** A slider that is dragged sends its last value, not every step. */
+const CHANGE_DELAY_MS = 350;
+/** Browsers drop downloads that start in the same moment. */
+const DOWNLOAD_GAP_MS = 500;
 const ISSUE_URL_PREFIX = 'https://github.com/';
-const JOB_ID = /^[a-f0-9-]{36}$/i;
-const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'];
 // The map is on the server's disk from here on, so its picture can be asked for.
-const MAPPED_STATUSES = ['queued', 'rendering', 'finalizing', ...TERMINAL_STATUSES];
-const STEPS = ['uploaded', 'resolving', 'downloading', 'queued', 'rendering', 'completed'];
-const STEP_OF_STATUS = { uploaded: 0, resolving: 1, downloading: 2, queued: 3, rendering: 4, finalizing: 4, completed: 5 };
-// Problems with the file itself: uploading the same file again can't help.
-const FILE_ERRORS = ['INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', 'BEATMAP_NOT_FOUND', 'BEATMAP_CHECKSUM_MISMATCH', 'INVALID_OPTIONS'];
+const MAPPED_STATUSES = ['queued', ...RUNNING_STATUSES, ...ENDED_STATUSES];
+// Problems with the replay itself: rendering the same file again can't help.
+const FILE_ERRORS = ['INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', 'BEATMAP_NOT_FOUND', 'INVALID_OPTIONS'];
 const ENCODER_FAMILIES = [[/_nvenc$/, 'nvenc'], [/_amf$/, 'amf'], [/_qsv$/, 'qsv'], [/^libx264$/, 'x264']];
-const I18N_ATTRIBUTES = ['placeholder', 'aria-label'];
+const I18N_ATTRIBUTES = ['placeholder', 'aria-label', 'title'];
 const PERCENT_RANGES = ['masterVolume', 'musicVolume', 'sampleVolume', 'backgroundDim', 'backgroundBlur', 'playfieldScale'];
 const PLATFORMS = { linux: 'Linux', win32: 'Windows', darwin: 'macOS' };
 // The switch every plugin gets (its option key on the server).
 const PLUGIN_ENABLED = 'enabled';
-// How many past renders to try before the page does without a picture.
-const PICTURE_TRIES = 5;
-const PICTURES_KEPT = 24;
+const PLUGIN_SWITCH = { key: PLUGIN_ENABLED, type: 'toggle', default: false };
+const PICTURES_KEPT = 12;
 const SKIN_SIGN_ELEMENTS = ['background', 'hitcircle', 'hitcircleoverlay', 'approachcircle', 'default-1'];
 // The skins page shows a skin as it is, whatever is set for the next render.
-const SKIN_SHOW = { useSkinColors: true, useSkinCursor: true, cursorSize: 12, backgroundDim: 45, backgroundBlur: 0, playfieldScale: 100 };
+/** Twice as high as a row of the queue shows it. */
+const THUMB_HEIGHT = 120;
+const SKIN_SHOW = { useSkinColors: true, useSkinCursor: true, cursorSize: 12, backgroundDim: 45, backgroundBlur: 0, playfieldScale: 100, resolution: '1080p' };
 /** After this long without a move the pattern plays itself again; after a tap sooner. */
 const HAND_IDLE_MS = 6000;
 const HAND_IDLE_TOUCH_MS = 1600;
 const HIT_KEYS = ['KeyZ', 'KeyX'];
-const CONTROLS = 'a, button, input, label, select, textarea, dialog, .skins, .parts';
 const LAZY_MARGIN = '400px';
-const FILM_IDLE_MS = 2500;
 const FILM_STEP_S = 5;
+/** osu!'s screen is 480 lines high; the playfield takes 384 of them and stands 8 lower than the middle. */
+const SCREEN_LINES = 480;
+const FIELD_ABOVE = 56;
+const FIELD_BELOW = 40;
+const COMBO_EDGE = 20;
 const PHONE = window.matchMedia('(max-width: 760px)');
-const LOW = window.matchMedia('(max-height: 480px) and (min-width: 600px)');
-const LOW_LEFT_SHARE = 0.46;
-const PANEL_BESIDE_PICTURE = window.matchMedia('(min-width: 1180px)');
-// Room the words need around the playfield, in pixels.
-const INSETS = { render: { top: 96, bottom: 236 }, skins: { top: 96, bottom: 330 }, phone: { top: 110, bottom: 340 }, low: { top: 16, bottom: 150 } };
-const WORDS_CLEAR = 28;
-/** From this width per height on there is room for the combo counter beside the playfield; else it stands under the languages. */
-const COMBO_BESIDE_FROM = 1.4;
-const COMBO_TOP = 110;
 
-const languageButtons = [...document.querySelectorAll('#language [data-lang]')];
-const LANGUAGES = languageButtons.map((button) => button.dataset.lang);
+const languageSelect = $('#language');
+const LANGUAGES = [...languageSelect.options].map((option) => option.value);
 const tabs = [...document.querySelectorAll('[data-route]')];
 const views = Object.fromEntries(ROUTES.map((route) => [route, $(`#view-${route}`)]));
-const stageBox = $('#stage');
-const score = $('#score');
-const scoreValue = $('#scoreValue');
-const scoreAccuracy = $('#scoreAccuracy');
 const rendererStatus = $('#rendererStatus');
 const rendererLabel = $('#rendererLabel');
 const rendererReason = $('#rendererReason');
@@ -86,34 +81,43 @@ const updateApply = $('#updateApply');
 const updateNotes = $('#updateNotes');
 const updateWhatsNew = $('#updateWhatsNew');
 const updateNoteList = $('#updateNoteList');
-const renderIdle = $('#renderIdle');
-const renderTitle = $('#renderTitle');
-const dropTitle = $('#renderTitle .with-mouse');
+const addReplays = $('#addReplays');
+const chooseReplays = $('#chooseReplays');
 const fileInput = $('#file');
 const tokenField = $('#tokenField');
 const tokenError = $('#tokenError');
 const tokenSection = $('#tokenSection');
 const tokenChange = $('#tokenChange');
 const token = $('#token');
-const jobView = $('#job');
-const jobHeading = $('#jobHeading');
+const bench = $('#bench');
+const queueList = $('#queue');
+const GROUPS = Object.fromEntries(['running', 'waiting', 'unfinished', 'done', 'earlier'].map((name) => [name, { box: $(`#${name}Group`), rows: $(`#${name}Rows`) }]));
+const waitingTitle = $('#waitingTitle');
+const cancelAll = $('#cancelAll');
+const retryAll = $('#retryAll');
+const clearUnfinished = $('#clearUnfinished');
+const downloadAll = $('#downloadAll');
+const showMore = $('#showMore');
+const queueStatus = $('#queueStatus');
+const queueSpoken = $('#queueSpoken');
+const renderScreen = $('#renderScreen');
+const skinScreen = $('#skinScreen');
+const stageBox = $('#stage');
+const first = $('#first');
+const dropTitle = $('#firstTitle .with-mouse');
+const job = $('#job');
 const jobTitle = $('#jobTitle');
-const jobLine = $('#jobLine');
+const jobMap = $('#jobMap');
+const jobFigure = $('#jobFigure');
+const jobSecond = $('#jobSecond');
+const jobError = $('#jobError');
 const jobDetails = $('#jobDetails');
 const jobFacts = $('#jobFacts');
 const jobLede = $('#jobLede');
-const detailsOpen = $('#detailsOpen');
-const detailsClose = $('#detailsClose');
-const detailsTitle = $('#detailsTitle');
-const steps = [...document.querySelectorAll('#steps [data-step]')];
 const jobStatus = $('#jobStatus');
+const detailsOpen = $('#detailsOpen');
 const progressBar = $('#progress');
-const progressPercent = $('#progressPercent');
-const progressState = $('#progressState');
-const jobError = $('#jobError');
-const jobErrorText = $('#jobErrorText');
 const jobVideo = $('#jobVideo');
-const filmShade = $('#filmShade');
 const player = $('#player');
 const playToggle = $('#playToggle');
 const playIcon = $('#playIcon');
@@ -124,11 +128,22 @@ const fullscreenButton = $('#fullscreen');
 const seek = $('#seek');
 const downloadButton = $('#download');
 const retryButton = $('#retry');
+const againButton = $('#again');
 const cancelButton = $('#cancel');
-const anotherButton = $('#another');
+const firstButton = $('#goFirst');
+const removeButton = $('#remove');
+const deleteButton = $('#deleteFiles');
+const settingsOpen = $('#settingsOpen');
+const settingsBox = $('#settings');
+const settingsTitle = $('#settingsTitle');
+const settingsTarget = $('#settingsTarget');
+const targetRadios = [...document.querySelectorAll('[name="target"]')];
+const targetAll = $('#targetAll');
+const settingsStatus = $('#settingsStatus');
 const skinSelect = $('#skin');
-const skipIntro = $('#skipIntro');
-const skipIntroState = $('#skipIntroState');
+const skinSign = $('#skinSign');
+const skinName = $('#skinName');
+const quickPlugins = $('#quickPlugins');
 const bloomToggle = $('#bloom');
 const bloomOff = $('#bloomOff');
 const moreSettings = $('#moreSettings');
@@ -146,18 +161,13 @@ const presetForm = $('#presetForm');
 const presetName = $('#presetName');
 const presetReset = $('#presetReset');
 const presetStatus = $('#presetStatus');
-const historyList = $('#historyList');
-const historyEmpty = $('#historyEmpty');
-const historyHint = $('#historyHint');
-const historyStatus = $('#historyStatus');
-const historyRefresh = $('#historyRefresh');
 const skinsTitle = $('#skinsTitle');
-const skinDrop = $('#skinDrop');
+const skinAdd = $('#skinAdd');
+const skinUse = $('#skinUse');
 const skinFile = $('#skinFile');
 const skinStatus = $('#skinStatus');
 const skinList = $('#skinList');
 const skinPartList = $('#skinParts');
-const diagnosticsTitle = $('#diagnosticsTitle');
 const rendererFacts = $('#rendererFacts');
 const probeList = $('#probeList');
 const probesEmpty = $('#probesEmpty');
@@ -181,6 +191,7 @@ let picture = { id: null, scene: null };
 let pictureKey = null;
 let motionKey = null;
 const pictures = new Map();
+const covers = new Map();
 const skins = new Map([['default', BUILT_IN_SKIN]]);
 
 let messages = null;
@@ -191,39 +202,54 @@ let health = null;
 let tokenNeeded = false;
 // The form was opened by hand: answers that still go through must not close it.
 let changingToken = false;
-let jobShown = false;
-let jobId = null;
-// A render that is not finished keeps the Render tab while another one is watched.
-let runningId = null;
-// The render whose Play was pressed in the history: it starts as soon as its video is known.
-let playId = null;
-let jobTimer = null;
-let currentJob = null;
+
+// The renders of this client as the server listed them; null before the first answer.
+let items = null;
+let listLimit = LIST_LIMITS[0];
+let listTimer = null;
+let listProblem = null;
+// What went wrong with a button of the list, until the next one is pressed.
+let rowProblem = null;
+let offline = false;
+// Requests that change the queue and have no answer yet. A list asked for before that answer is out of date.
+let changing = 0;
+let changes = 0;
+const rows = new Map();
+const downloaded = new Set(storageJson(localStorage, DOWNLOADED_STORAGE_KEY) ?? []);
+let draggedId = null;
+
+// The render in the address; null follows the queue.
+let pinnedId = null;
+// A render from the address that is not in the list.
+let visitor = null;
+// The render on the screen.
+let shownId = null;
 let jobProblem = null;
-let jobOffline = false;
-let jobFileName = '';
-let lastFile = null;
-let uploading = false;
 let jobVideoUrl = null;
 let spokenStatus = null;
 let filmFrame = 0;
 // Play was pressed and nobody paused. The browser pauses a video that fails, before it says so.
 let filmWanted = false;
-let filmIdle = null;
 // The volume when the slider was taken hold of: on the way down to nothing it passes every step.
 let volumeBefore = null;
-let historyItems = null;
-let historyMessage = null;
-let historyTimer = null;
-const bands = new Map();
+
+// The settings of everything that waits and of the next replays.
+let nextOptions = DEFAULT_OPTIONS;
+// The waiting render whose own settings stand in the column; null: nextOptions.
+let targetId = null;
+let pendingChange = null;
+let changeTimer = null;
+let settingsProblem = null;
+
 let skinNames = ['default'];
+let skinsLoaded = false;
+// The skin on the skins page; looking at one does not choose it.
+let shownSkin = null;
 let skinMessage = null;
 let skinBusy = false;
 let partsKey = null;
 let handIdle = null;
 const practice = practiceScene();
-const covers = new Map();
-const pageCovers = new Map();
 const skinSounds = new SkinSounds(async (name, sound) => {
   const response = await api(`/api/skins/${encodeURIComponent(name)}/sounds/${sound}`);
   return response.ok ? response.arrayBuffer() : null;
@@ -238,23 +264,21 @@ let updateMessage = null;
 let updateBusy = false;
 let updateShown = null;
 
-// Pictures of the history and of the skins are fetched when they come near the screen.
-const bandPictures = new IntersectionObserver((entries) => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
-    bandPictures.unobserve(entry.target);
-    showBandPicture([...bands.values()].find((band) => band.entry === entry.target));
+const uploads = new UploadLine({ send: sendReplay, onChange: () => renderAll(), onSent: replaySent });
+
+// Pictures of the queue and of the skins are fetched when they come near the screen.
+const rowPictures = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    rowPictures.unobserve(target);
+    showThumb(target);
   }
 }, { rootMargin: LAZY_MARGIN });
-const bandSizes = new ResizeObserver((entries) => {
-  for (const { target } of entries) [...bands.values()].find((band) => band.canvas === target)?.strip.layout();
-});
 const skinSigns = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
     if (!isIntersecting) continue;
     skinSigns.unobserve(target);
-    const { name } = target.dataset;
-    loadSkin(name, SKIN_SIGN_ELEMENTS).then((skin) => drawSkin(target, skin, comboColors(null, skin, {})[0]));
+    drawSign(target, target.dataset.name);
   }
 }, { rootMargin: LAZY_MARGIN });
 
@@ -277,16 +301,35 @@ for (const control of optionControls) {
   control.addEventListener('input', () => { syncOutput(control); optionsChanged(); });
   control.addEventListener('change', () => { syncOutput(control); optionsChanged(); });
 }
-fileInput.addEventListener('change', () => { const file = fileInput.files[0]; fileInput.value = ''; upload(file); });
-cancelButton.addEventListener('click', cancelJob);
-retryButton.addEventListener('click', () => { if (lastFile) upload(lastFile); else resetJob(); });
-anotherButton.addEventListener('click', resetJob);
-downloadButton.addEventListener('click', () => downloadVideo(jobId));
-detailsOpen.addEventListener('click', () => showDetails(jobDetails.hidden));
-detailsClose.addEventListener('click', () => { showDetails(false); detailsOpen.focus(); });
+for (const choose of [addReplays, chooseReplays]) choose.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { const files = [...fileInput.files]; fileInput.value = ''; addFiles(files); });
+cancelAll.addEventListener('click', cancelWaiting);
+retryAll.addEventListener('click', retryUnfinished);
+clearUnfinished.addEventListener('click', removeUnfinished);
+downloadAll.addEventListener('click', downloadNew);
+showMore.addEventListener('click', () => { listLimit = LIST_LIMITS[1]; loadQueue(); });
+cancelButton.addEventListener('click', () => cancelRender(shownId));
+firstButton.addEventListener('click', () => moveTo(shownId, 0));
+retryButton.addEventListener('click', () => renderAgain(shownId));
+againButton.addEventListener('click', () => renderAgain(shownId, nextOptions));
+removeButton.addEventListener('click', () => removeRender(shownId));
+deleteButton.addEventListener('click', () => { if (window.confirm(t('job.confirmDelete'))) removeRender(shownId); });
+downloadButton.addEventListener('click', () => downloadVideo(shownId));
+detailsOpen.addEventListener('click', () => {
+  jobDetails.hidden = !jobDetails.hidden;
+  detailsOpen.setAttribute('aria-expanded', String(!jobDetails.hidden));
+});
+settingsOpen.addEventListener('click', () => {
+  const open = settingsOpen.getAttribute('aria-expanded') !== 'true';
+  settingsOpen.setAttribute('aria-expanded', String(open));
+  drawSkinCard();
+});
+for (const radio of targetRadios) radio.addEventListener('change', syncTarget);
+
 jobVideo.addEventListener('error', () => refreshVideoSource());
 for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'loadeddata', 'durationchange', 'seeked', 'volumechange']) jobVideo.addEventListener(event, renderFilm);
-jobVideo.addEventListener('play', () => { filmWanted = true; wakeFilm(); });
+// Whoever watches stays here, also when the next render begins.
+jobVideo.addEventListener('play', () => { filmWanted = true; pin(shownId); });
 jobVideo.addEventListener('pause', () => { if (!jobVideo.error) filmWanted = false; });
 // In full screen the browser's own controls take the clicks and the keys.
 for (const surface of [jobVideo, stageBox]) surface.addEventListener('click', () => { if (jobVideoUrl && route === 'render' && !jobVideo.controls) toggleFilm(); });
@@ -301,7 +344,6 @@ document.addEventListener('fullscreenchange', () => {
   const hadFocus = document.activeElement === jobVideo;
   jobVideo.controls = document.fullscreenElement === jobVideo;
   if (jobVideo.controls) jobVideo.focus(); else if (hadFocus) fullscreenButton.focus({ preventScroll: true });
-  wakeFilm();
 });
 seek.addEventListener('input', () => { if (jobVideo.duration) seekFilm(Number(seek.value) / Number(seek.max) * jobVideo.duration); });
 seek.addEventListener('keydown', (event) => {
@@ -309,12 +351,8 @@ seek.addEventListener('keydown', (event) => {
   if (!step || !jobVideo.duration) return;
   event.preventDefault(); seekFilm(jobVideo.currentTime + step);
 });
-for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, (input) => {
-  stage.touch();
-  // A mouse may press the faded control it rests on: app.css asks for this.
-  if (input.pointerType) document.body.dataset.pointer = input.pointerType;
-  if (!isTapOnFilm(input)) wakeFilm();
-});
+for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(event, () => stage.touch());
+
 // The skins page is played with the pointer or with Z and X.
 for (const event of ['pointermove', 'pointerdown']) window.addEventListener(event, (input) => {
   if (!onField(input)) { if (event === 'pointermove') dropHand(); return; }
@@ -328,37 +366,52 @@ window.addEventListener('keydown', (input) => {
   skinSounds.start(); pressHand();
 });
 stage.onLoop = () => stage.hand?.play.loop();
-// A tap while only the film is on screen brings the controls back and does nothing else. A screen reader's press
-// (detail 0) names its control and goes through.
-window.addEventListener('click', (event) => {
-  if (document.body.dataset.film !== 'running' || !event.detail) return;
-  event.stopPropagation(); event.preventDefault(); wakeFilm();
-}, true);
-moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); syncInsets(); });
-presetsOpen.addEventListener('click', () => { presetsDialog.showModal(); syncInsets(); });
+
+// The order of the queue: drag a waiting render, or Alt with an arrow key on it.
+const waitingRows = GROUPS.waiting.rows;
+waitingRows.addEventListener('dragstart', (event) => {
+  draggedId = event.target.closest?.('[data-movable="true"]')?.dataset.id ?? null;
+  if (!draggedId) return;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', '');
+});
+waitingRows.addEventListener('dragover', (event) => { if (draggedId) { event.preventDefault(); showDropPlace(dropPlace(event)); } });
+waitingRows.addEventListener('drop', (event) => {
+  if (!draggedId) return;
+  event.preventDefault(); event.stopPropagation();
+  const [id, place] = [draggedId, dropPlace(event)];
+  endDrag();
+  moveTo(id, place);
+});
+waitingRows.addEventListener('dragend', endDrag);
+waitingRows.addEventListener('keydown', (event) => {
+  const step = event.altKey ? { ArrowUp: -1, ArrowDown: 1 }[event.key] : null;
+  const id = event.target.closest('[data-movable="true"]')?.dataset.id;
+  if (!step || !id) return;
+  event.preventDefault();
+  const place = movableIds().indexOf(id) + step;
+  if (place < 0 || place >= movableIds().length) return;
+  moveTo(id, place);
+  rows.get(id)?.link.focus();
+  queueSpoken.textContent = t('queue.place', { name: rowName(findItem(id)), position: place + 1 });
+});
+
+moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); });
+presetsOpen.addEventListener('click', () => presetsDialog.showModal());
 for (const [dialog, close] of [[drawer, drawerClose], [presetsDialog, presetsClose]]) {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => { if (event.target === dialog && !isInside(dialog, event)) dialog.close(); });
-  dialog.addEventListener('close', syncInsets);
 }
 settingsSearch.addEventListener('input', filterSettings);
 presetForm.addEventListener('submit', (event) => { event.preventDefault(); savePreset(); });
-presetReset.addEventListener('click', () => { applyOptions(DEFAULT_OPTIONS); activePreset = null; renderPresets(); showPreset('presets.resetDone', {}); });
-historyRefresh.addEventListener('click', () => loadHistory());
-// A mouse wheel turns the row of skins sideways; a touchpad does that by itself.
-skinList.addEventListener('wheel', (event) => {
-  if (event.deltaX || event.ctrlKey) return;
-  const before = skinList.scrollLeft;
-  skinList.scrollLeft += event.deltaY;
-  if (skinList.scrollLeft !== before) event.preventDefault();
-}, { passive: false });
+presetReset.addEventListener('click', () => { chooseOptions(DEFAULT_OPTIONS); activePreset = null; renderPresets(); showPreset('presets.resetDone', {}); });
+skinAdd.addEventListener('click', () => skinFile.click());
 skinFile.addEventListener('change', () => { const file = skinFile.files[0]; skinFile.value = ''; uploadSkin(file); });
-for (const button of languageButtons) {
-  button.addEventListener('click', () => {
-    storageSet(localStorage, LANGUAGE_STORAGE_KEY, button.dataset.lang);
-    setLanguage(button.dataset.lang);
-  });
-}
+skinUse.addEventListener('click', () => { chooseSkin(shownSkin); renderSkins(); });
+languageSelect.addEventListener('change', () => {
+  storageSet(localStorage, LANGUAGE_STORAGE_KEY, languageSelect.value);
+  setLanguage(languageSelect.value);
+});
 diagDownload.addEventListener('click', downloadDiagnostics);
 diagCopy.addEventListener('click', copyDiagnostics);
 diagIssue.addEventListener('click', openIssue);
@@ -366,59 +419,70 @@ diagSend.addEventListener('click', sendDiagnostics);
 updateOpen.addEventListener('click', () => showUpdate(updateBanner.hidden));
 updateApply.addEventListener('click', applyUpdate);
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (!updateBanner.hidden) { showUpdate(false); updateOpen.focus(); } else if (!jobDetails.hidden) { showDetails(false); detailsOpen.focus(); }
+  if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !updateBanner.hidden) { showUpdate(false); updateOpen.focus(); }
 });
 document.addEventListener('pointerdown', (event) => {
   if (!updateBanner.hidden && !updateBusy && !updateBanner.contains(event.target) && !updateOpen.contains(event.target)) showUpdate(false);
 });
 window.addEventListener('hashchange', () => showRoute(true));
-// A file can be dropped anywhere: an .osk is a skin, anything else is meant to be a replay.
-window.addEventListener('dragover', (event) => { event.preventDefault(); showDragging(true); });
+// Files can be dropped anywhere: an .osk is a skin, everything else is meant to be a replay.
+window.addEventListener('dragover', (event) => { if (hasFiles(event)) { event.preventDefault(); showDragging(true); } });
 window.addEventListener('dragleave', (event) => { if (!event.relatedTarget) showDragging(false); });
-window.addEventListener('drop', (event) => {
+window.addEventListener('drop', async (event) => {
+  if (!hasFiles(event)) return;
   event.preventDefault(); showDragging(false);
-  const file = event.dataTransfer?.files[0];
-  if (!file) return;
-  if (route === 'skins' || file.name.toLowerCase().endsWith('.osk')) { goTo('skins'); uploadSkin(file); } else { goTo('render'); upload(file); }
+  const files = await droppedFiles(event.dataTransfer);
+  const skin = files.find((file) => isSkin(file));
+  const replays = files.filter((file) => !isSkin(file));
+  if (replays.length) { goTo('render'); addFiles(replays); }
+  if (skin) { if (!replays.length) goTo('skins'); uploadSkin(skin); }
 });
-new ResizeObserver(() => { syncInsets(); stage.layout(); }).observe(stageBox);
-const wordSizes = new ResizeObserver(syncInsets);
-for (const words of [renderIdle, jobView, skinsTitle, skinStatus, rendererFacts, diagStatus]) wordSizes.observe(words);
+// Files that are still here would be lost with the page.
+window.addEventListener('beforeunload', (event) => { if (uploads.open.length) event.preventDefault(); });
+new ResizeObserver(() => { placeField(); stage.layout(); }).observe(stageBox);
 new ResizeObserver(() => strip.layout()).observe($('#strip'));
+new ResizeObserver(() => drawSkinCard()).observe(skinSign);
 
 restoreOptions();
 restoreVolume();
 renderPresets();
 setLanguage(detectLanguage());
-restoreJob();
 showRoute(false);
 loadHealth();
 setInterval(loadHealth, HEALTH_REFRESH_MS);
 loadUpdate();
 setInterval(loadUpdate, UPDATE_REFRESH_MS);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadUpdate(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadUpdate(); loadQueue(); } });
 loadSkins();
 loadPlugins();
-loadHistory();
+loadQueue();
 
-// ---- routing: #/render, #/render/<id of a render>, #/history, #/skins, #/diagnostics ----
+// ---- routing: #/render, #/render/<id of a render>, #/skins, #/diagnostics ----
 function readHash() {
   const [, name, id] = /^#\/([a-z]+)(?:\/([a-f0-9-]{36}))?$/i.exec(window.location.hash) ?? [];
   const known = ROUTES.includes(name) ? name : DEFAULT_ROUTE;
   return { name: known, id: known === 'render' && id ? id : null };
 }
 function goTo(name) {
-  if (route !== name) window.location.hash = name === 'render' ? renderHash() : `#/${name}`;
+  if (route !== name) window.location.hash = name === 'render' && pinnedId ? `#/render/${pinnedId}` : `#/${name}`;
 }
-function renderHash() {
-  const id = runningId ?? jobId;
-  return id ? `#/render/${id}` : '#/render';
+/** The render stays on the screen until another one is picked, or the tab is. */
+function pin(id) {
+  if (!id || pinnedId === id) return;
+  pinnedId = id;
+  if (route === 'render') window.history.replaceState(null, '', `#/render/${id}`);
+  renderAll();
 }
 function showRoute(moveFocus) {
   const next = readHash();
   const changed = next.name !== route;
-  if (next.name === 'render' && next.id !== jobId && !uploading) { if (next.id) openJob(next.id); else closeJob(); }
+  if (next.name === 'render' && next.id !== pinnedId) {
+    pinnedId = next.id; visitor = null; targetRadios[0].checked = true;
+    // On a phone the render stands above the list.
+    if (route === 'render' && next.id && PHONE.matches) window.scrollTo({ top: 0 });
+    renderAll();
+    if (next.id && items && !findItem(next.id)) loadVisitor();
+  }
   if (!changed) return;
   route = next.name;
   document.body.dataset.view = route;
@@ -426,23 +490,47 @@ function showRoute(moveFocus) {
   for (const tab of tabs) {
     if (tab.dataset.route === route) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
   }
-  if (route !== 'render') { jobVideo.pause(); showDetails(false); score.hidden = true; changingToken = false; playId = null; }
-  showFilm(route === 'render' && Boolean(jobVideoUrl) && jobVideo.currentTime > 0);
-  playWanted();
-  if (route === 'history') loadHistory();
-  if (route === 'skins') loadSkins();
-  renderBlocks(); syncInsets(); syncPicture();
-  if (route === 'skins') { renderSkins(); showChosenSkin(); }
+  if (route !== 'render') { jobVideo.pause(); changingToken = false; }
+  if (route !== 'diagnostics') (route === 'skins' ? skinScreen : renderScreen).prepend(stageBox);
+  if (route === 'skins') { shownSkin ??= nextOptions.skin; loadSkins(); }
+  renderAll(); renderSkins(); syncPicture();
   if (moveFocus) [...views[route].querySelectorAll('h1')].find((heading) => heading.offsetParent !== null)?.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
+}
+function hasFiles(event) {
+  return !draggedId && Boolean(event.dataTransfer?.types.includes('Files'));
 }
 function showDragging(dragging) {
   document.body.dataset.dragging = String(dragging);
   dropTitle.dataset.i18n = dragging ? 'render.release' : 'render.title';
   dropTitle.textContent = dragging ? t('render.release') : t('render.title');
 }
+function isSkin(file) {
+  return file.name.toLowerCase().endsWith('.osk');
+}
+/** What was dropped, with the replays of dropped folders. */
+async function droppedFiles(transfer) {
+  // Entries are only there while the event runs: they are all taken before the first wait.
+  const entries = [...transfer.items].map((item) => item.webkitGetAsEntry?.()).filter((entry) => entry?.isDirectory);
+  const files = [...transfer.files].filter((file) => !entries.some((entry) => entry.name === file.name));
+  for (const entry of entries) files.push(...await folderReplays(entry));
+  return files;
+}
+async function folderReplays(folder) {
+  const reader = folder.createReader();
+  const found = [];
+  // A folder is read in portions until an empty one.
+  for (;;) {
+    const entries = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+    if (!entries.length) return found.filter(Boolean).sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      if (entry.isDirectory) found.push(...await folderReplays(entry));
+      else if (entry.name.toLowerCase().endsWith('.osr')) found.push(await new Promise((resolve) => entry.file(resolve, () => resolve(null))));
+    }
+  }
+}
 
-// ---- the picture: the map, background and replay of one render ----
+// ---- the picture: the map, background and replay of the render on the screen ----
 /** `{ scene, url }` of a render, or null when the server no longer has its map. Successes are kept. */
 function loadPicture(id) {
   if (pictures.has(id)) return pictures.get(id);
@@ -450,7 +538,7 @@ function loadPicture(id) {
   pictures.set(id, pending);
   pending.then((found) => { if (!found) pictures.delete(id); });
   for (const [old, kept] of [...pictures].slice(0, Math.max(0, pictures.size - PICTURES_KEPT))) {
-    if (old === picture.id || bands.has(old)) continue;
+    if (old === picture.id) continue;
     pictures.delete(old);
     kept.then((found) => { if (found?.url) URL.revokeObjectURL(found.url); });
   }
@@ -469,134 +557,96 @@ async function decodeImage(url) {
   image.src = url;
   try { await image.decode(); return image; } catch { return null; }
 }
-/** Options the picture is drawn with: those of the render on screen, or what is set for the next one. */
+/** The cover of a render's map from osu!; null when there is none. Kept, and asked for once. */
+function loadCover(id) {
+  if (!covers.has(id)) covers.set(id, Promise.all(['page', 'band'].map((size) => blobUrl(`/api/renders/${id}/cover/${size}`))).then((urls) => decodeImage(urls.find(Boolean) ?? null)).catch(() => { covers.delete(id); return null; }));
+  return covers.get(id);
+}
+async function blobUrl(address) {
+  const response = await api(address);
+  return response.ok ? URL.createObjectURL(await response.blob()) : null;
+}
+/** Options the picture is drawn with: those of the render on the screen, or what is set for the next one. */
 function pictureOptions() {
-  if (route === 'skins') return { ...renderOptions(), ...SKIN_SHOW };
-  return route === 'render' && jobShown ? currentJob?.options ?? renderOptions() : renderOptions();
+  if (route === 'skins') return { ...nextOptions, ...SKIN_SHOW, skin: shownSkin ?? nextOptions.skin };
+  return shownItem()?.options ?? nextOptions;
 }
-/** The cover of a render's map from osu!, as a blob URL; null when there is none. Kept, and asked for once. */
-function loadCover(id, size = 'band') {
-  const key = `${id} ${size}`;
-  if (!covers.has(key)) covers.set(key, api(`/api/renders/${id}/cover/${size}`).then(async (response) => (response.ok ? URL.createObjectURL(await response.blob()) : null)).catch(() => { covers.delete(key); return null; }));
-  return covers.get(key);
-}
-/** The cover of a render for the whole page: of the two pictures osu! has, the one that needs less enlarging. */
-function pageCover(id) {
-  if (!pageCovers.has(id)) pageCovers.set(id, Promise.all(['page', 'band'].map(async (size) => decodeImage(await loadCover(id, size)))).then((images) => {
-    const growth = (image) => Math.max(stageBox.clientWidth / image.naturalWidth, stageBox.clientHeight / image.naturalHeight);
-    return images.filter(Boolean).sort((a, b) => growth(a) - growth(b))[0] ?? null;
-  }));
-  return pageCovers.get(id);
-}
-/** The newest render that has a cover. */
-async function newestCover() {
-  for (const id of wantedPictures()) { const image = await pageCover(id); if (image) return image; }
-  return null;
-}
-function wantedPictures() {
-  if (route === 'render' && jobShown) return currentJob && MAPPED_STATUSES.includes(currentJob.status) ? [currentJob.id] : [];
-  return (historyItems ?? []).filter((item) => item.beatmap).slice(0, PICTURE_TRIES).map((item) => item.id);
-}
-/** No map to show: a pattern of our own, in the chosen skin and on the picture of its main menu. */
+/** No render to show: a pattern of our own, in the chosen skin and on the picture of its main menu. */
 function showPractice() {
   if (picture.scene === practice) return;
   picture = { id: null, scene: practice };
   motionKey = null;
   stage.setOptions(pictureOptions());
   stage.show(practice, null);
-  showBackdrop('skin');
-}
-function showBackdrop(kind) {
-  document.body.dataset.picture = kind;
-  stageBox.dataset.shown = String(kind !== 'none');
 }
 async function syncPicture() {
-  if (!PICTURE_ROUTES.includes(route)) { stage.stop(); motionKey = null; dropHand(); return; }
-  if (route === 'skins') { pictureKey = null; showPractice(); syncOptions(); return; }
+  if (!route || route === 'diagnostics') { stage.stop(); motionKey = null; dropHand(); return; }
+  const item = route === 'render' ? shownItem() : null;
+  if (!item) {
+    pictureKey = null;
+    // Before the first answer nobody knows whether there is a render.
+    if (route === 'skins' || items) { showPractice(); syncOptions(); }
+    return;
+  }
   dropHand();
-  const watching = route === 'render' && jobShown;
-  const ids = wantedPictures();
-  // Before the first answer about past renders nobody knows whether there is a picture.
-  if (!ids.length && historyItems === null && !historyMessage && !watching) return;
-  const key = JSON.stringify([ids, watching && !picture.scene ? currentJob?.status : null]);
+  const key = JSON.stringify([item.id, MAPPED_STATUSES.includes(item.status)]);
   if (key !== pictureKey) {
     pictureKey = key;
-    let found = null;
-    let id = null;
-    for (id of ids) { found = await loadPicture(id); if (found || key !== pictureKey) break; }
+    const mapped = MAPPED_STATUSES.includes(item.status) && item.beatmap;
+    const found = mapped ? await loadPicture(item.id) : null;
+    // A render whose map is gone still has the cover of its map.
+    const image = mapped ? await decodeImage(found?.url) ?? await loadCover(item.id) : null;
     if (key !== pictureKey) return;
-    if (!found && !watching) { showPractice(); syncOptions(); return; }
-    if (!found) id = null;
-    if (id !== picture.id || !found) {
-      // A render whose map is gone still has the cover of its map.
-      const image = await decodeImage(found ? found.url : null) ?? (ids.length ? await pageCover(found ? id : ids[0]) : null);
-      if (key !== pictureKey) return;
-      picture = { id, scene: found?.scene ?? null };
-      motionKey = null;
-      stage.show(picture.scene, image);
-      showBackdrop(picture.scene ? 'map' : image ? 'cover' : 'none');
-    }
+    picture = { id: item.id, scene: found?.scene ?? null };
+    motionKey = null;
+    stage.setOptions(pictureOptions());
+    stage.show(picture.scene, image);
+    renderDetails();
   }
   syncOptions();
 }
-/** Everything about the picture that follows from the options, the skin and the state of the job. */
+/** Everything about the picture that follows from the options, the skin and the state of the render. */
 async function syncOptions() {
   const options = pictureOptions();
   stage.setOptions(options);
-  renderScore(options); renderStrip(options); syncMotion();
-  const name = options.skin ?? 'default';
-  const skin = await loadSkin(name);
+  renderStrip(options); syncMotion();
+  const skin = await loadSkin(options.skin ?? 'default');
   if (pictureOptions().skin !== options.skin) return;
   if (stage.painter.skin !== skin) { stage.setSkin(skin); renderStrip(options); }
-  renderParts(name, skin);
+  renderParts(options.skin ?? 'default', skin);
   if (picture.scene !== practice) return;
-  await loadSkin(name, ['background']);
-  // A skin without a picture of its own stands on the newest map.
-  const background = skin.images.get('background') ?? (route === 'skins' ? null : await newestCover());
+  await loadSkin(options.skin ?? 'default', ['background']);
+  const background = skin.images.get('background') ?? null;
   if (picture.scene === practice && stage.painter.skin === skin && stage.image !== background) stage.setImage(background);
 }
 function syncMotion() {
   const { scene } = picture;
-  const data = jobShown && route === 'render' ? currentJob : null;
-  const key = JSON.stringify([picture.id, route === 'render' && jobShown, data?.status, data?.status === 'rendering' ? [data.progress, data.speed] : null, !jobVideo.hidden]);
-  if (!scene || !PICTURE_ROUTES.includes(route) || key === motionKey) return;
+  const item = route === 'render' ? shownItem() : null;
+  const key = JSON.stringify([picture.id, item?.status, item?.status === 'rendering' ? [item.progress, item.speed] : null, !jobVideo.hidden]);
+  if (!scene || key === motionKey) return;
   motionKey = key;
-  if (!(route === 'render' && jobShown)) { stage.play(scene.practice ? scene.opening : bestMoment(scene)); return; }
+  stage.spare = Boolean(items?.some((other) => RUNNING_STATUSES.includes(other.status)));
+  if (scene.practice) { stage.play(scene.opening); return; }
   if (!jobVideo.hidden) { stage.stop(); return; }
   const at = (progress) => { const { start, end } = songSpan(scene); return start + (end - start) * Math.min(100, progress) / 100; };
-  if (data?.status === 'rendering') stage.follow(at(percent(data.progress)), at(percent(data.progress) + 1), typeof data.speed === 'number' ? data.speed : 1);
-  else if (['failed', 'cancelled'].includes(data?.status) && percent(data.progress) > 0) stage.hold(at(percent(data.progress)));
+  if (item?.status === 'rendering') stage.follow(at(percent(item.progress)), at(percent(item.progress) + 1), typeof item.speed === 'number' ? item.speed : 1);
+  else if (['failed', 'cancelled'].includes(item?.status) && percent(item.progress) > 0) stage.hold(at(percent(item.progress)));
   else stage.hold(bestMoment(scene));
 }
-function syncInsets() {
-  // A phone on its side: the picture stands beside the title instead of above it.
-  const low = LOW.matches ? { ...INSETS.low, left: stageBox.clientWidth * LOW_LEFT_SHARE } : null;
-  const base = low ?? (PHONE.matches ? INSETS.phone : INSETS[route] ?? INSETS.render);
-  // Long words need two lines or put the settings on two rows: the title moves up, and the play with it.
-  const heading = low ? null : [renderTitle, jobHeading, skinsTitle, diagnosticsTitle].find((title) => title.offsetParent !== null);
-  const words = heading ? stageBox.clientHeight - heading.getBoundingClientRect().top + WORDS_CLEAR : 0;
-  const panel = [drawer, presetsDialog].find((dialog) => dialog.open) ?? (jobDetails.hidden ? null : jobDetails);
-  const look = getComputedStyle(document.documentElement);
-  const noticeRow = Number.parseFloat(look.getPropertyValue('--notice-row'));
-  const edge = Number.parseFloat(look.getPropertyValue('--edge'));
-  const insets = { left: 0, ...base, bottom: Math.max(base.bottom, words), top: base.top + (low ? 0 : noticeRow), right: panel && PANEL_BESIDE_PICTURE.matches ? panel.offsetWidth : 0 };
-  const [width, height] = [stageBox.clientWidth - insets.right, stageBox.clientHeight];
-  stage.comboAt = low ? null : { x: width - edge, y: width > height * COMBO_BESIDE_FROM ? (insets.top + height - insets.bottom) / 2 : COMBO_TOP + noticeRow };
-  stage.setInsets(insets);
-}
-function renderScore(options) {
-  const play = route === 'render' && !tokenNeeded && jobVideo.hidden && !picture.scene?.practice ? picture.scene?.play : null;
-  score.hidden = !play || options.showScore === false;
-  if (score.hidden) return;
-  scoreValue.replaceChildren(...groupsOfThree(play.score).map((group) => element('span', '', group)));
-  scoreAccuracy.textContent = `${(play.accuracy * 100).toFixed(2)}%`;
+/** The playfield stands where danser puts it. */
+function placeField() {
+  const [width, height] = [stageBox.clientWidth, stageBox.clientHeight];
+  if (!height) return;
+  const line = height / SCREEN_LINES;
+  stage.comboAt = { x: width - COMBO_EDGE * line, y: height / 2 };
+  stage.setInsets({ top: FIELD_ABOVE * line, bottom: FIELD_BELOW * line });
 }
 function renderStrip(options) {
-  if (jobView.hidden) return;
+  if (job.hidden) return;
   const { scene } = picture;
   const videoMs = jobVideoUrl && jobVideo.duration ? jobVideo.duration * 1000 : 0;
   const colors = comboColors(scene, stage.painter.skin, options);
-  const key = JSON.stringify([picture.id, videoMs, colors]);
+  const key = JSON.stringify([picture.id, Boolean(scene), videoMs, colors]);
   if (strip.key === key) return;
   strip.key = key;
   strip.show(scene, colors, scene ? songSpan(scene, videoMs) : null);
@@ -615,8 +665,8 @@ function renderOptions() {
   options.plugins = pluginOptions();
   return options;
 }
-function applyOptions(options) {
-  if (!options || typeof options !== 'object') return;
+/** Puts options into the controls and nothing else. */
+function fillControls(options) {
   pluginValues = options.plugins && typeof options.plugins === 'object' && !Array.isArray(options.plugins) ? options.plugins : {};
   renderPlugins();
   for (const control of optionControls) {
@@ -625,7 +675,7 @@ function applyOptions(options) {
     if (value === undefined) continue;
     if (control.type === 'checkbox') control.checked = value === true;
     else if (control.type === 'radio') control.checked = control.value === value;
-    else if (control === skinSelect) skinSelect.value = skinNames.includes(value) ? value : 'default';
+    else if (control === skinSelect) listSkinChoices(value);
     else {
       control.value = String(value);
       // An unknown <select> value leaves nothing selected: fall back to the default.
@@ -638,17 +688,15 @@ function applyOptions(options) {
     const radios = optionControls.filter((control) => control.type === 'radio' && control.dataset.option === key);
     if (radios.length && !radios.some((radio) => radio.checked)) radios.forEach((radio) => { radio.checked = radio.value === value; });
   }
-  syncBloomOverride();
-  rememberOptions();
-  if (route) syncOptions();
+  syncBloomOverride(); drawSkinCard();
+}
+function chooseOptions(options) {
+  if (!options || typeof options !== 'object') return;
+  fillControls({ ...DEFAULT_OPTIONS, ...options }); optionsChanged();
 }
 function syncOutput(control) {
-  if (control === skipIntro) { renderSwitchState(); return; }
   const output = document.querySelector(`#${control.id}Value`);
   if (output) output.value = `${control.value}${PERCENT_RANGES.includes(control.id) ? '%' : ''}`;
-}
-function renderSwitchState() {
-  skipIntroState.textContent = skipIntro.checked ? t('quick.on', {}, 'On') : t('quick.off', {}, 'Off');
 }
 function syncBloomOverride() {
   // Profiles listed by /health (config speedProfiles.disableBloom) render without bloom whatever the toggle says.
@@ -656,20 +704,65 @@ function syncBloomOverride() {
   bloomToggle.disabled = forced;
   bloomOff.hidden = !forced;
 }
-function optionsChanged() {
-  syncBloomOverride();
-  rememberOptions();
-  syncOptions();
-  if (activePreset && JSON.stringify(presets()[activePreset]) !== JSON.stringify(renderOptions())) { activePreset = null; renderPresets(); }
+/** The settings in the column belong to the one waiting render they were opened for, or to all that wait and come. */
+function targetOptions() {
+  return (targetId && findItem(targetId)?.options) || nextOptions;
 }
-function rememberOptions() {
-  storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(renderOptions()));
+/** A control was used: only what it changed goes to the renders, their other settings stay as they are. */
+function optionsChanged() {
+  const wanted = renderOptions();
+  const changed = changesBetween(targetOptions(), wanted);
+  if (Object.keys(changed).length === 0) return;
+  syncBloomOverride();
+  if (targetId) findItem(targetId).options = wanted;
+  else {
+    nextOptions = wanted;
+    storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(nextOptions));
+    for (const item of groupsOf(items ?? []).waiting) item.options = { ...item.options, ...changed };
+  }
+  sendChange(targetId, changed);
+  if (activePreset && JSON.stringify(presets()[activePreset]) !== JSON.stringify(wanted)) { activePreset = null; renderPresets(); }
+  drawSkinCard(); syncOptions(); renderDetails();
+}
+function sendChange(id, options) {
+  if (pendingChange && pendingChange.id !== id) flushChange();
+  pendingChange = { id, options: { ...pendingChange?.options, ...options } };
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(flushChange, CHANGE_DELAY_MS);
+}
+async function flushChange() {
+  clearTimeout(changeTimer);
+  const change = pendingChange;
+  pendingChange = null;
+  if (!change || (!change.id && !groupsOf(items ?? []).waiting.length)) return;
+  const answer = await changeQueue(change.id ? `/api/renders/${change.id}` : '/api/queue', 'PATCH', { options: change.options });
+  settingsProblem = answer.ok ? null : answer.error?.code === 'RENDER_ACTIVE' ? { key: 'settings.started' } : { key: 'settings.notChanged' };
+  renderSettings();
+}
+/** Whose settings the column shows. Only a waiting render that somebody picked has settings of its own to change. */
+function syncTarget() {
+  const item = findItem(pinnedId);
+  const several = groupsOf(items ?? []).waiting.length > 1;
+  const own = route === 'render' && several && WAITING_STATUSES.includes(item?.status);
+  settingsTarget.hidden = !own;
+  const wanted = own && targetRadios.find((radio) => radio.checked).value === 'one' ? pinnedId : null;
+  if (wanted === targetId) return;
+  if (pendingChange) flushChange();
+  targetId = wanted; settingsProblem = null;
+  fillControls(targetOptions());
+}
+function renderSettings() {
+  const { waiting } = groupsOf(items ?? []);
+  // With a choice under it the choice says which ones.
+  settingsTitle.textContent = !waiting.length ? t('settings.next') : settingsTarget.hidden ? t('settings.waiting', { count: waiting.length }) : t('settings.open');
+  targetAll.textContent = t('settings.all', { count: waiting.length });
+  settingsStatus.textContent = settingsProblem ? errorText(settingsProblem) : '';
 }
 function restoreOptions() {
   const saved = storageJson(localStorage, LAST_OPTIONS_STORAGE_KEY);
-  if (saved) applyOptions(saved);
-  // The skin list loads later; keep the wanted skin so it can be selected once it is known.
-  if (typeof saved?.skin === 'string') skinSelect.dataset.wanted = saved.skin;
+  if (!saved || typeof saved !== 'object') return;
+  nextOptions = { ...DEFAULT_OPTIONS, ...saved };
+  fillControls(nextOptions);
 }
 function presets() {
   const stored = storageJson(localStorage, PRESETS_STORAGE_KEY);
@@ -689,7 +782,7 @@ function renderPresets() {
 function loadPreset(name) {
   const options = presets()[name];
   if (!options) return;
-  applyOptions(options);
+  chooseOptions(options);
   activePreset = name; renderPresets();
   showPreset('presets.applied', { name });
 }
@@ -735,208 +828,405 @@ function filterSettings() {
   settingsNoMatch.textContent = shown > 0 ? '' : t('settings.noMatch', { query: settingsSearch.value.trim() });
 }
 
-// ---- render job ----
-/** Which of the three things stands on the picture: the token, the next render, or a render. */
+// ---- the queue ----
+function findItem(id) {
+  return id ? items?.find((item) => item.id === id) ?? null : null;
+}
+/** The render on the screen: the picked one, else whatever the queue is at. */
+function shownItem() {
+  if (tokenNeeded) return null;
+  if (pinnedId) return findItem(pinnedId) ?? (visitor?.id === pinnedId ? visitor : null);
+  return followed(items ?? []);
+}
+function renderAll() {
+  if (!route || !messages) return;
+  syncTarget(); renderBlocks(); renderQueue(); renderJob(); renderSettings();
+  if (route === 'render') syncPicture();
+}
+async function loadQueue() {
+  clearTimeout(listTimer);
+  const seen = changes;
+  let response = null;
+  try { response = await api(`/api/renders?limit=${listLimit}`, { cache: 'no-store' }); } catch { /* said below */ }
+  const data = response ? await readJson(response) : null;
+  clearTimeout(listTimer);
+  // Something was changed meanwhile: what the server said is older than what the page shows.
+  if (changing || pendingChange || seen !== changes) { listTimer = setTimeout(loadQueue, RUNNING_POLL_MS); return; }
+  const wasOffline = offline;
+  offline = !response;
+  if (response?.ok && Array.isArray(data?.renders)) {
+    const before = items;
+    items = data.renders; listProblem = null;
+    if (before && groupsOf(before).running.some((item) => ENDED_STATUSES.includes(findItem(item.id)?.status))) loadHealth();
+    if (pinnedId && !findItem(pinnedId)) loadVisitor();
+  } else listProblem = !response || isUnauthorized(response, data) ? null : { key: 'queue.failed' };
+  if (offline !== wasOffline) jobProblem = null;
+  renderAll();
+  const { running, waiting } = groupsOf(items ?? []);
+  const wait = offline || listProblem ? OFFLINE_POLL_MS : document.hidden ? HIDDEN_POLL_MS : running.length || waiting.some((item) => item.status !== 'queued') ? RUNNING_POLL_MS : WAITING_POLL_MS;
+  const watching = visitor && ![...ENDED_STATUSES, 'missing'].includes(visitor.status);
+  if (offline || listProblem || running.length || waiting.length || watching) listTimer = setTimeout(loadQueue, wait);
+}
+/** A render that the address names and the list does not have: an old one, or one from another device. */
+async function loadVisitor() {
+  const id = pinnedId;
+  let response;
+  try { response = await api(`/api/renders/${id}`, { cache: 'no-store' }); } catch { return; }
+  const data = await readJson(response);
+  if (id !== pinnedId || findItem(id)) return;
+  const found = response.ok && typeof data?.status === 'string';
+  if (!found && response.status !== 404) return;
+  visitor = found ? { ...data, resolution: `${data.output?.height}p`, encoder: data.output?.encoder, videoAvailable: Boolean(data.previewUrl), filesDeleted: data.status === 'completed' && !data.previewUrl }
+    : { id, status: 'missing' };
+  renderAll();
+}
+/** Sends a change of the queue and asks for the list after it. Answers `{ ok, data, error }`. */
+async function changeQueue(address, method, body) {
+  changing += 1; changes += 1;
+  let answer = { ok: false, data: null, error: { key: 'job.unreachable' } };
+  try {
+    const response = await api(address, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    const data = await readJson(response);
+    answer = { ok: response.ok, data, error: response.ok ? null : data?.error ?? { key: 'job.failed' } };
+  } catch { /* no connection */ }
+  changing -= 1; changes += 1;
+  if (!changing) loadQueue();
+  return answer;
+}
+/** The same for a button of a render: what goes wrong is said on the screen when the render is there, else above the list. */
+async function change(id, address, method, body) {
+  const answer = await changeQueue(address, method, body);
+  if (id === shownId) jobProblem = answer.error; else rowProblem = answer.error;
+  renderAll();
+  return answer;
+}
+
+/** Back to whatever the queue is at. */
+function follow() {
+  if (!pinnedId) return;
+  pinnedId = null; visitor = null;
+  if (route === 'render') window.history.replaceState(null, '', '#/render');
+  renderAll();
+}
+
 function renderBlocks() {
   tokenField.hidden = !tokenNeeded;
-  renderIdle.hidden = tokenNeeded || jobShown;
-  jobView.hidden = tokenNeeded || !jobShown;
-  if (!jobShown) showDetails(false);
+  bench.hidden = tokenNeeded;
   tokenSection.hidden = !token.value;
-  for (const tab of tabs) if (tab.dataset.route === 'render') tab.href = renderHash();
+  const empty = items !== null && !shownItem() && !uploads.open.length && !pinnedId;
+  first.hidden = !empty;
+  addReplays.hidden = route !== 'render' || tokenNeeded || empty;
+  skinAdd.hidden = route !== 'skins';
 }
-async function upload(file) {
-  if (!file || uploading) return;
-  lastFile = file; jobFileName = file.name;
-  leaveJob();
-  uploading = true; jobShown = true;
-  window.history.replaceState(null, '', '#/render');
-  renderBlocks(); renderJob();
-  const form = new FormData();
-  form.append('options', JSON.stringify(renderOptions()));
-  form.append('replay', file);
-  let response = null;
-  try { response = await api('/api/renders', { method: 'POST', body: form }); } catch { /* reported below */ }
-  const data = response ? await readJson(response) : null;
-  uploading = false;
-  if (!response?.ok || typeof data?.id !== 'string') {
-    jobProblem = data?.error ?? { key: 'job.uploadFailed' };
-    renderJob();
-    return;
+function renderQueue() {
+  const groups = groupsOf(items ?? []);
+  const { running, waiting, unfinished, done } = groups;
+  const lists = {
+    ...groups,
+    waiting: [...waiting, ...uploads.open.map(uploadRow)],
+    unfinished: [...uploads.failed.map(uploadRow), ...unfinished],
+  };
+  const known = new Set(Object.values(lists).flat().map((item) => item.id));
+  for (const [id, row] of rows) if (!known.has(id)) { rows.delete(id); rowPictures.unobserve(row.thumb); }
+  for (const [name, list] of Object.entries(lists)) {
+    GROUPS[name].box.hidden = list.length === 0;
+    const entries = list.map((item) => queueRow(item, name));
+    const { rows: box } = GROUPS[name];
+    // Rows stay in the page while they are only updated: focus and pictures survive the next answer.
+    if (entries.length !== box.children.length || entries.some((entry, index) => entry !== box.children[index])) box.replaceChildren(...entries);
   }
-  jobId = data.id; runningId = null;
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId);
-  if (route === 'render') window.history.replaceState(null, '', renderHash());
-  currentJob = { id: jobId, status: data.status ?? 'resolving', progress: 0 };
-  renderBlocks(); renderJob();
-  startJobPolling();
-  loadHistory();
+  queueList.hidden = known.size === 0;
+  const seconds = secondsLeft({ running, waiting }, health?.parallelRenders);
+  waitingTitle.textContent = seconds === null ? t('queue.waiting') : t('queue.waitingTime', { time: roughDuration(seconds) });
+  cancelAll.hidden = lists.waiting.length < 2;
+  retryAll.hidden = lists.unfinished.filter(canRetry).length < 2;
+  const fresh = done.filter((item) => !downloaded.has(item.id));
+  downloadAll.hidden = done.length < 2 || !fresh.length;
+  downloadAll.textContent = t('queue.downloadAll', { count: fresh.length });
+  showMore.hidden = !items || items.length < listLimit || listLimit === LIST_LIMITS.at(-1);
+  queueStatus.textContent = offline && items ? t('job.offline') : errorText(listProblem ?? rowProblem);
+  const progress = running.length ? percent(running[0].progress) : null;
+  document.title = progress === null ? t('app.title', {}, 'osu! Render') : t('app.progress', { progress });
 }
-/** After a reload #/render goes on with the render this tab was showing. */
-function restoreJob() {
-  const stored = storageGet(sessionStorage, ACTIVE_JOB_STORAGE_KEY);
-  const at = readHash();
-  if (!stored || !JOB_ID.test(stored) || at.name !== 'render') return;
-  if (!at.id) window.history.replaceState(null, '', `#/render/${stored}`); else if (at.id !== stored) runningId = stored;
+/** A file on its way to the server looks like a render without a map. */
+function uploadRow(entry) {
+  return { id: entry.key, status: entry.error ? 'failed' : 'uploading', error: entry.error, fileName: entry.name, upload: entry };
 }
-function openJob(id) {
-  if (currentJob && !TERMINAL_STATUSES.includes(currentJob.status)) runningId = jobId;
-  leaveJob();
-  jobId = id; jobShown = true; lastFile = null; jobFileName = '';
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId ?? id);
-  renderBlocks(); renderJob();
-  startJobPolling();
-}
-function closeJob() {
-  leaveJob();
-  jobShown = false; lastFile = null; jobFileName = ''; runningId = null;
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, null);
-  renderBlocks(); syncPicture();
-}
-function leaveJob() {
-  stopJobPolling();
-  jobId = null; currentJob = null; jobProblem = null; jobOffline = false; spokenStatus = null;
-  setJobVideo(null);
-}
-function resetJob() {
-  // The address decides what is shown; without a change there the job is closed here.
-  closeJob();
-  if (window.location.hash !== '#/render') window.location.hash = '#/render';
-  fileInput.focus();
-}
-/** The render that kept the Render tab is finished: the one on screen has it again. */
-function releaseRenderTab() {
-  runningId = null;
-  storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, jobId);
-  renderBlocks();
-}
-function startJobPolling() {
-  stopJobPolling();
-  pollJob();
-  jobTimer = setInterval(pollJob, JOB_POLL_MS);
-}
-function stopJobPolling() {
-  clearInterval(jobTimer); jobTimer = null;
-}
-async function pollJob() {
-  const id = jobId;
-  if (!id) return;
-  let response;
-  try { response = await api(`/api/renders/${id}`, { cache: 'no-store' }); } catch {
-    // Offline for a moment: say so and keep polling.
-    if (id === jobId && !jobOffline) { jobOffline = true; renderJob(); }
-    return;
+function queueRow(item, group) {
+  let row = rows.get(item.id);
+  // A file is no link: it has no address yet.
+  if (!row) { row = newRow(item); rows.set(item.id, row); }
+  row.item = item; row.group = group;
+  const { entry, thumb, link } = row;
+  const current = !item.upload && item.id === shownItem()?.id;
+  entry.dataset.current = String(current);
+  if (current) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current');
+  const movable = group === 'waiting' && !item.upload;
+  entry.draggable = movable; entry.dataset.movable = String(movable);
+  row.bar.hidden = group !== 'running';
+  row.bar.style.width = `${percent(item.progress)}%`;
+  if (!row.pictured && item.beatmap && MAPPED_STATUSES.includes(item.status)) { row.pictured = true; rowPictures.observe(thumb); }
+  setText(row.title, rowName(item));
+  // The name of the file has what the row has no room for: artist, mapper and the day of the play.
+  row.link.title = (item.fileName ?? rowName(item)).replace(/\.osr$/i, '');
+  setText(row.line, rowLine(item));
+  row.line.dataset.tone = item.status === 'failed' ? 'error' : '';
+  setText(row.side, group === 'running' && item.status === 'rendering' ? `${percent(item.progress)}%` : movable && item.beatmap?.length ? formatClock(item.beatmap.length) : '');
+  const act = rowAction(item, group);
+  const drawn = JSON.stringify([act?.icon, act?.label]);
+  if (drawn !== row.acted) {
+    row.acted = drawn;
+    row.act?.remove();
+    row.act = act ? iconButton(act.icon, act.label, 'act', () => { rowProblem = null; rowAction(row.item, row.group)?.run(); }) : null;
+    if (row.act) { row.act.dataset.group = group; entry.append(row.act); }
   }
-  const data = await readJson(response);
-  if (id !== jobId) return;
-  jobOffline = false;
-  if (!response.ok || typeof data?.status !== 'string') {
-    jobProblem = response.status === 404 ? { key: 'job.notFound' } : data?.error ?? { key: 'errors.INTERNAL_ERROR' };
-    if (response.status === 404 || response.status === 401) {
-      stopJobPolling();
-      if (response.status === 404) { if (id === runningId) runningId = null; storageSet(sessionStorage, ACTIVE_JOB_STORAGE_KEY, runningId); }
-    }
-    renderJob();
-    return;
-  }
-  const wasTerminal = TERMINAL_STATUSES.includes(currentJob?.status);
-  currentJob = data; jobProblem = null;
-  renderJob();
-  if (TERMINAL_STATUSES.includes(data.status)) {
-    stopJobPolling();
-    if (id === runningId) releaseRenderTab();
-    if (!wasTerminal) { loadHealth(); loadHistory(); }
-  }
+  return entry;
 }
-async function cancelJob() {
-  if (!jobId) return;
-  cancelButton.disabled = true;
+function newRow(item) {
+  const entry = element('li', 'entry');
+  entry.dataset.id = item.id;
+  const link = document.createElement(item.upload ? 'div' : 'a');
+  link.className = 'hit';
+  if (!item.upload) { link.href = `#/render/${item.id}`; link.draggable = false; }
+  const thumb = element('span', 'thumb');
+  thumb.dataset.id = item.id;
+  const [bar, words, title, line, side] = [element('i', ''), element('span', 'words'), element('b', ''), element('span', 'line'), element('span', 'side')];
+  thumb.append(bar); words.append(title, line); link.append(thumb, words, side);
+  entry.append(link);
+  return { entry, link, thumb, bar, title, line, side, act: null, acted: '', pictured: false, item };
+}
+async function showThumb(thumb) {
+  let small;
   try {
-    const response = await api(`/api/renders/${jobId}`, { method: 'DELETE' });
-    if (!response.ok) jobProblem = (await readJson(response))?.error ?? { key: 'errors.INTERNAL_ERROR' };
-  } catch { jobProblem = { key: 'job.unreachable' }; }
-  cancelButton.disabled = false;
-  await pollJob();
+    const response = await api(`/api/renders/${thumb.dataset.id}/thumb`);
+    if (!response.ok) return;
+    // The server sends the whole background: only what the row shows of it is kept.
+    small = await createImageBitmap(await response.blob(), { resizeHeight: THUMB_HEIGHT, resizeQuality: 'high' });
+  } catch { return; }
+  const picture = document.createElement('canvas');
+  picture.width = small.width; picture.height = small.height;
+  picture.getContext('bitmaprenderer').transferFromImageBitmap(small);
+  thumb.prepend(picture);
 }
-function renderJob() {
-  if (!jobShown) return;
-  const data = currentJob;
-  const status = uploading ? 'uploading' : data?.status ?? null;
-  const problem = data?.error ?? jobProblem;
-  const completed = status === 'completed' && typeof data?.previewUrl === 'string';
-  const failed = status === 'failed' || status === 'cancelled' || (!data && Boolean(problem));
-  const finished = TERMINAL_STATUSES.includes(status) || (failed && !jobTimer);
+function rowName(item) {
+  return item?.beatmap?.title || namesOfFile(item?.fileName).title || (item?.beatmap?.id ? `#${item.beatmap.id}` : t('queue.unknownMap'));
+}
+/** The second line: the difficulty, or why it is not as usual. */
+function rowLine(item) {
+  if (item.error) return errorText(item.error);
+  if (item.status === 'cancelled' || !item.beatmap?.version) return statusText(item);
+  return item.beatmap.version;
+}
+/** The one thing to do with a row without opening it. */
+function rowAction(item, group) {
+  const name = rowName(item);
+  const cancel = { icon: 'i-x', label: t('queue.cancelOne', { name }) };
+  const remove = { icon: 'i-x', label: t('job.remove') };
+  if (item.upload && !item.upload.again) return { ...(item.upload.error ? remove : cancel), run: () => uploads.remove(item.id) };
+  if (group === 'waiting') return { ...cancel, run: () => cancelRender(item.id) };
+  if (group === 'unfinished') return canRetry(item) ? { icon: 'i-redo', label: t('queue.retryOne', { name }), run: () => retry(item) } : { ...remove, run: () => removeRender(item.id) };
+  if (group === 'done') return { icon: downloaded.has(item.id) ? 'i-ok' : 'i-dl', label: t('queue.downloadOne', { name }), run: () => downloadVideo(item.id) };
+  return null;
+}
+function canRetry(item) {
+  return item.upload ? item.upload.again : !FILE_ERRORS.includes(item.error?.code);
+}
 
-  const missing = jobProblem?.key === 'job.notFound';
-  jobTitle.textContent = missing ? t('job.notFound') : data?.beatmap?.title || jobFileName || (data ? mapTitle(data.beatmap) : t('job.untitled'));
-  detailsOpen.disabled = !data;
-  detailsTitle.textContent = data?.beatmap ? fullMapTitle(data.beatmap) : jobTitle.textContent;
-  jobFacts.replaceChildren(...factRows(renderFacts(data)));
-  jobLede.textContent = finished || uploading ? '' : t('job.activeLede');
+// ---- files on their way ----
+function addFiles(files) {
+  const good = files.filter((file) => file.name.toLowerCase().endsWith('.osr'));
+  for (const file of files) if (!good.includes(file)) uploads.refuse(file, { code: 'INVALID_REPLAY' });
+  if (!good.length) return;
+  // The queue is what counts now, not the render that was picked before.
+  if (ENDED_STATUSES.includes(shownItem()?.status) && jobVideo.paused) follow();
+  uploads.add(good);
+}
+async function sendReplay(file) {
+  const form = new FormData();
+  const options = nextOptions;
+  form.append('options', JSON.stringify(options));
+  form.append('replay', file);
+  const response = await api('/api/renders', { method: 'POST', body: form });
+  const data = await readJson(response);
+  if (!response.ok || typeof data?.id !== 'string') return { error: data?.error ?? { key: 'job.uploadFailed' }, status: response.status };
+  // The settings were changed while the file was sent.
+  const late = changesBetween(options, nextOptions);
+  if (Object.keys(late).length) changeQueue(`/api/renders/${data.id}`, 'PATCH', { options: late });
+  return { id: data.id };
+}
+function replaySent(id, entry, wanted) {
+  if (!wanted) { cancelRender(id); return; }
+  changes += 1;
+  // It stands in the list right away; the next answer of the server fills it in.
+  items = [...(items ?? []), { id, status: 'resolving', progress: 0, fileName: entry.name, options: nextOptions, createdAt: Date.now() }];
+  clearTimeout(listTimer);
+  listTimer = setTimeout(loadQueue, uploads.open.length > 1 ? RUNNING_POLL_MS : 0);
+}
 
-  const value = status === 'completed' ? 100 : percent(data?.progress);
-  progressBar.dataset.state = failed ? 'error' : status ?? 'uploading';
-  progressBar.setAttribute('aria-valuenow', String(value));
-
-  const current = status === null || uploading ? 0 : STEP_OF_STATUS[status] ?? stepBeforeFailure(data);
-  steps.forEach((step, index) => {
-    let state = 'todo';
-    if (status === 'completed' || index < current) state = 'done';
-    else if (index === current) state = failed ? 'error' : 'active';
-    step.dataset.state = state;
-    step.querySelector('.step-label').textContent = t(`job.steps.${STEPS[index]}`);
-    if (state === 'active') step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
-  });
-
-  const said = jobOffline ? t('job.offline') : statusText(status, data);
-  if (spokenStatus !== `${jobOffline} ${status} ${currentLanguage}`) { spokenStatus = `${jobOffline} ${status} ${currentLanguage}`; jobStatus.textContent = said; }
-  if (!completed) {
-    const rendering = status === 'rendering' && !jobOffline;
-    progressPercent.textContent = rendering ? `${value}%` : status === 'completed' ? t('job.expired') : said;
-    progressState.textContent = rendering && data.eta ? t('job.timeLeft', { time: remaining(data.eta) }) : '';
+// ---- what can be done with renders ----
+async function cancelRender(id) {
+  const item = findItem(id);
+  if (WAITING_STATUSES.includes(item?.status)) item.status = 'cancelled';
+  renderAll();
+  await change(id, `/api/renders/${id}`, 'DELETE');
+}
+async function cancelWaiting() {
+  for (const { key } of uploads.open) uploads.remove(key);
+  for (const item of groupsOf(items ?? []).waiting) item.status = 'cancelled';
+  renderAll();
+  await change(null, '/api/queue', 'DELETE');
+}
+/** Once more: a failed one with its own settings, any other with those in the column. */
+async function renderAgain(id, options = null) {
+  const { ok, data } = await change(id, `/api/renders/${id}/again`, 'POST', options ? { options } : undefined);
+  if (!ok || typeof data?.id !== 'string') return;
+  if (pinnedId === id) { pinnedId = data.id; if (route === 'render') window.history.replaceState(null, '', `#/render/${data.id}`); }
+  loadQueue();
+}
+function retry(item) {
+  if (item.upload) uploads.retry([item.upload]); else renderAgain(item.id);
+}
+async function retryUnfinished() {
+  uploads.retry(uploads.failed.filter((entry) => entry.again));
+  for (const item of groupsOf(items ?? []).unfinished.filter(canRetry)) await renderAgain(item.id);
+}
+async function removeUnfinished() {
+  for (const { key } of uploads.failed) uploads.remove(key);
+  const { unfinished } = groupsOf(items ?? []);
+  for (const item of unfinished) item.filesDeleted = true;
+  renderAll();
+  await Promise.all(unfinished.map((item) => changeQueue(`/api/renders/${item.id}/files`, 'DELETE')));
+}
+/** Deletes what a render that ended left on the server. */
+async function removeRender(id) {
+  await change(id, `/api/renders/${id}/files`, 'DELETE');
+  if (pinnedId === id && !findItem(id)?.videoAvailable && findItem(id)?.status !== 'completed') follow();
+}
+function movableIds() {
+  return groupsOf(items ?? []).waiting.map((item) => item.id);
+}
+async function moveTo(id, place) {
+  const order = moved(movableIds(), id, place);
+  if (order.join() === movableIds().join()) return;
+  const places = items.map((item, index) => (order.includes(item.id) ? index : -1)).filter((index) => index >= 0);
+  const next = [...items];
+  order.forEach((other, index) => { next[places[index]] = findItem(other); });
+  items = next;
+  renderAll();
+  await change(id, '/api/queue', 'PUT', { order });
+}
+/** Where the dragged render would land: before the row whose upper half the pointer is on. */
+function dropPlace(event) {
+  const entries = [...waitingRows.querySelectorAll('[data-movable="true"]')];
+  const others = entries.filter((entry) => entry.dataset.id !== draggedId);
+  const before = others.findIndex((entry) => { const { top, height } = entry.getBoundingClientRect(); return event.clientY < top + height / 2; });
+  return before < 0 ? others.length : before;
+}
+function showDropPlace(place) {
+  const others = [...waitingRows.querySelectorAll('[data-movable="true"]')].filter((entry) => entry.dataset.id !== draggedId);
+  for (const [index, entry] of others.entries()) entry.dataset.drop = index === place ? 'before' : index === others.length - 1 && place === others.length ? 'after' : '';
+}
+function endDrag() {
+  draggedId = null;
+  for (const entry of waitingRows.children) entry.dataset.drop = '';
+}
+async function downloadNew() {
+  for (const item of groupsOf(items ?? []).done.filter((one) => !downloaded.has(one.id))) {
+    await downloadVideo(item.id);
+    await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
   }
-  jobError.hidden = missing || (!problem && status !== 'cancelled');
-  jobErrorText.textContent = problem ? errorText(problem) : status === 'cancelled' ? t('job.cancelled') : '';
-  jobLine.hidden = missing || !jobError.hidden;
+}
+async function downloadVideo(id) {
+  const url = await freshVideoUrl(id);
+  if (!url) { if (id === shownId) { jobProblem = { code: 'RENDER_EXPIRED' }; renderJob(); } loadQueue(); return; }
+  // The server names the file after the beatmap (Content-Disposition).
+  const link = document.createElement('a');
+  link.href = url; link.download = '';
+  document.body.append(link); link.click(); link.remove();
+  downloaded.add(id);
+  // Only renders that are still listed have to be remembered.
+  storageSet(localStorage, DOWNLOADED_STORAGE_KEY, JSON.stringify([...downloaded].filter((one) => one === id || findItem(one))));
+  renderQueue();
+}
 
-  cancelButton.hidden = !data || uploading || TERMINAL_STATUSES.includes(status);
-  retryButton.hidden = !lastFile || !needsRender(status, completed, problem);
-  downloadButton.hidden = !completed;
-  anotherButton.hidden = uploading;
-  // One white button: download, else try again, else the next replay.
-  anotherButton.className = completed || !retryButton.hidden ? 'glass' : 'primary';
-  player.hidden = !completed; seek.hidden = !completed; progressBar.hidden = !data && failed;
+// ---- the render on the screen ----
+function renderJob() {
+  const item = shownItem();
+  if ((item?.id ?? null) !== shownId) { shownId = item?.id ?? null; jobProblem = null; setJobVideo(null); }
+  const upload = !item && !pinnedId ? uploads.open[0] : null;
+  job.hidden = !item && !upload;
+  if (job.hidden) { setJobVideo(null); return; }
+  const status = item?.status ?? 'uploading';
+  const ended = ENDED_STATUSES.includes(status);
+  const watchable = status === 'completed' && item.videoAvailable && typeof item.previewUrl === 'string';
+  const missing = status === 'missing';
+  const problem = jobProblem ?? item?.error;
 
-  setJobVideo(completed ? data.previewUrl : null);
-  if (completed) renderFilm(); else strip.set(value / 100);
-  playWanted();
-  syncPicture();
+  setText(jobTitle, missing ? t('job.notFound') : rowName(item ?? uploadRow(upload)));
+  const names = [item?.beatmap?.artist, item?.beatmap?.version ?? namesOfFile(item?.fileName ?? upload?.name).version].filter(Boolean);
+  if (jobMap.dataset.names !== names.join('\n')) { jobMap.dataset.names = names.join('\n'); jobMap.replaceChildren(...names.map((name) => element('span', '', name))); }
+
+  const value = status === 'completed' ? 100 : percent(item?.progress);
+  progressBar.setAttribute('aria-valuenow', String(value));
+  const said = missing ? '' : offline ? t('job.offline') : statusText(item ?? { status });
+  const spoken = JSON.stringify([shownId, offline, status, currentLanguage]);
+  if (spokenStatus !== spoken) { spokenStatus = spoken; jobStatus.textContent = said; }
+  if (!watchable) {
+    const seconds = etaSeconds(item?.eta);
+    jobFigure.textContent = status === 'rendering' ? `${value}%` : '';
+    jobSecond.textContent = status === 'rendering' && !offline ? (seconds === null ? '' : t('job.timeLeft', { time: spokenDuration(seconds) }))
+      : status === 'completed' ? t('job.expired') : status === 'failed' ? '' : said;
+  }
+  jobError.hidden = !problem;
+  jobError.textContent = problem ? errorText(problem) : '';
+
+  const waiting = WAITING_STATUSES.includes(status);
+  const place = movableIds().indexOf(shownId);
+  downloadButton.hidden = !watchable;
+  cancelButton.hidden = !waiting && status !== 'rendering' && status !== 'finalizing';
+  firstButton.hidden = !waiting || place < 1;
+  retryButton.hidden = status !== 'failed' || item.filesDeleted || !canRetry(item);
+  againButton.hidden = !(watchable || (status === 'cancelled' && !item.filesDeleted));
+  removeButton.hidden = !['failed', 'cancelled'].includes(status) || item.filesDeleted;
+  deleteButton.hidden = !watchable;
+  detailsOpen.hidden = !item || missing;
+  if (detailsOpen.hidden) { jobDetails.hidden = true; detailsOpen.setAttribute('aria-expanded', 'false'); }
+  jobLede.hidden = ended;
+  renderDetails();
+
+  player.hidden = !watchable; seek.hidden = !watchable; playToggle.hidden = !watchable;
+  setJobVideo(watchable ? item.previewUrl : null);
+  strip.marker = watchable;
+  if (watchable) renderFilm(); else strip.set(value / 100);
 }
-/** Whether the same replay should be rendered again. A finished video that does not play is there: Play asks for it once more. */
-function needsRender(status, completed, problem) {
-  if (completed) return problem?.key === 'job.notFound' || problem?.code === 'RENDER_EXPIRED';
-  return Boolean(problem || status === 'cancelled') && !FILE_ERRORS.includes(problem?.code);
+function statusText(item) {
+  return t(`status.${item.status}`, { position: item.queuePosition || '?', progress: percent(item.progress) }, item.status);
 }
-function statusText(status, data) {
-  if (status === null) return '';
-  return t(`status.${status}`, { position: data?.queuePosition || '?', progress: percent(data?.progress) }, status);
+function renderDetails() {
+  const item = shownItem();
+  if (item) jobFacts.replaceChildren(...factRows(renderFacts(item)));
 }
-/** Facts about a render, for its details and for the history: [label, value] pairs, only what is known. */
-function renderFacts(data) {
-  if (!data) return [];
-  const encoder = data.output?.encoder ?? data.encoder;
+/** Facts about a render: [label, value] pairs, only what is known. */
+function renderFacts(item) {
+  const play = picture.id === item.id ? picture.scene?.play : null;
+  const { options } = item;
   return [
-    [t('facts.mapper'), data.beatmap?.creator],
-    [t('facts.player'), data.player],
-    [t('facts.mods'), data.mods],
-    [t('facts.length'), typeof data.beatmap?.length === 'number' ? formatClock(data.beatmap.length) : null],
-    [t('settings.output.resolution'), data.output?.height ? `${data.output.height}p` : data.resolution],
-    [t('diagnostics.renderer.encoder'), encoder ? encoderLabel(encoder) : null],
-    [t('facts.speed'), typeof data.speed === 'number' ? `${data.speed.toFixed(2)}×` : null],
-    [t('facts.renderTime'), data.renderMs ? spokenDuration(data.renderMs / 1000) : null],
-    [t('facts.averageSpeed'), typeof data.avgSpeed === 'number' ? `${data.avgSpeed.toFixed(2)}×` : null],
-    [t('facts.size'), typeof data.videoBytes === 'number' ? formatSize(data.videoBytes) : null],
-    [t('facts.keptUntil'), data.status === 'completed' && !data.filesDeleted && data.expiresAt > Date.now() ? formatTime(data.expiresAt) : null],
+    [t('facts.player'), item.player],
+    [t('facts.score'), play ? groupsOfThree(play.score) : null],
+    [t('facts.accuracy'), play ? `${(play.accuracy * 100).toFixed(2)}%` : null],
+    [t('facts.combo'), play ? `${play.maxCombo}×` : null],
+    [t('facts.mods'), item.mods],
+    [t('facts.mapper'), item.beatmap?.creator],
+    [t('facts.length'), typeof item.beatmap?.length === 'number' ? formatClock(item.beatmap.length) : null],
+    [t('settings.skin.select'), options ? skinLabel(options.skin) : null],
+    [t('settings.output.resolution'), options?.resolution ?? item.resolution],
+    [t('quick.speed'), options ? t({ fast: 'quick.speedFast', balanced: 'quick.speedBalanced', quality: 'quick.speedQuality' }[options.speedProfile] ?? 'quick.speedBalanced') : null],
+    [t('diagnostics.renderer.encoder'), item.encoder ? encoderLabel(item.encoder) : null],
+    [t('facts.speed'), typeof item.speed === 'number' ? `${item.speed.toFixed(2)}×` : null],
+    [t('facts.renderTime'), item.renderMs ? spokenDuration(item.renderMs / 1000) : null],
+    [t('facts.averageSpeed'), typeof item.avgSpeed === 'number' ? `${item.avgSpeed.toFixed(2)}×` : null],
+    [t('facts.size'), typeof item.videoBytes === 'number' ? formatSize(item.videoBytes) : null],
+    [t('facts.keptUntil'), item.videoAvailable && item.expiresAt > Date.now() ? formatTime(item.expiresAt) : null],
   ].filter(([, value]) => value);
 }
 function factRows(facts) {
@@ -946,45 +1236,11 @@ function factRows(facts) {
     return row;
   });
 }
-function showDetails(open) {
-  if (jobDetails.hidden === !open) return;
-  jobDetails.hidden = !open;
-  detailsOpen.setAttribute('aria-expanded', String(open));
-  if (open) detailsClose.focus({ preventScroll: true });
-  syncInsets();
-}
-function stepBeforeFailure(data) {
-  // A failed job doesn't say where it stopped: rendering errors happened while rendering, the rest before the queue.
-  if (!data) return 0;
-  if (/^RENDER_/.test(data.error?.code ?? '')) return 4;
-  if (data.startedAt) return 4;
-  return data.beatmap ? 3 : 1;
-}
-/** danser writes the time left as 1h2m3s or 2:03. */
-function remaining(eta) {
-  const clock = /^(?:(\d+):)?(\d+):(\d+)$/.exec(eta.trim());
-  const units = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/.exec(eta.trim());
-  const [hours, minutes, seconds] = (clock ?? units ?? []).slice(1).map((part) => Number(part ?? 0));
-  return hours === undefined ? eta : spokenDuration(hours * 3600 + minutes * 60 + seconds);
-}
-async function downloadVideo(id) {
-  if (!id) return;
-  const url = await freshVideoUrl(id);
-  if (!url) {
-    if (route === 'history') await loadHistory({ code: 'RENDER_EXPIRED' });
-    else { jobProblem = { code: 'RENDER_EXPIRED' }; renderJob(); }
-    return;
-  }
-  // The server names the file after the beatmap (Content-Disposition).
-  const link = document.createElement('a');
-  link.href = url; link.download = '';
-  document.body.append(link); link.click(); link.remove();
-}
 function percent(value) {
   return Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
 }
 
-// ---- the finished video: it takes the place of the picture, the song along the bottom is its position ----
+// ---- the finished video: it takes the place of the picture, the song under it is its position ----
 function setJobVideo(url) {
   if (url === jobVideoUrl) return;
   // A new signed URL for the same video (each poll signs again) must not restart playback.
@@ -996,18 +1252,19 @@ function setJobVideo(url) {
 /** Signed links expire and files are deleted: ask once for the render again. It has a new link, or the map comes back. */
 async function refreshVideoSource(wanted = filmWanted) {
   if (!jobVideoUrl) return;
-  const [id, at, retried] = [jobId, jobVideo.currentTime, jobVideo.dataset.retried === 'true'];
+  const [id, at, retried] = [shownId, jobVideo.currentTime, jobVideo.dataset.retried === 'true'];
   jobVideo.dataset.retried = 'true';
-  if (!retried) await pollJob();
-  if (id !== jobId || !jobVideoUrl || jobProblem?.key === 'job.notFound') return;
+  const url = retried ? null : await freshVideoUrl(id);
+  if (id !== shownId || !jobVideoUrl) return;
   // Another page was opened before the answer: the new link is kept, but nothing plays behind that page.
   if (route !== 'render') wanted = false;
-  if (retried || jobOffline) {
-    jobVideo.pause();
-    if (wanted) { jobProblem = { key: jobOffline ? 'job.unreachable' : 'errors.INTERNAL_ERROR' }; renderJob(); }
+  if (!url) {
+    jobVideo.pause(); showFilm(false);
+    if (wanted) { jobProblem = { key: offline ? 'job.unreachable' : 'errors.RENDER_EXPIRED' }; renderJob(); }
+    if (!retried) loadQueue();
     return;
   }
-  jobVideo.src = jobVideoUrl;
+  jobVideoUrl = url; jobVideo.src = url;
   if (at > 0) jobVideo.currentTime = at;
   if (wanted) startFilm();
 }
@@ -1018,11 +1275,11 @@ async function freshVideoUrl(id) {
     return response.ok && typeof data?.previewUrl === 'string' ? data.previewUrl : null;
   } catch { return null; }
 }
-/** The map stays on screen until the video is started: its first frames are black. */
+/** The map stays on the screen until the video is started: its first frames are black. */
 function showFilm(shown) {
   if (jobVideo.hidden === !shown) return;
   jobVideo.hidden = !shown;
-  syncMotion(); renderScore(pictureOptions()); renderFilm();
+  syncMotion(); renderFilm();
 }
 function toggleFilm() {
   if (!jobVideoUrl) return;
@@ -1031,16 +1288,9 @@ function toggleFilm() {
   jobVideo.dataset.retried = 'false';
   if (jobVideo.error) refreshVideoSource(true); else startFilm();
 }
-/** Play was pressed in the history: once the render has answered, its video starts, or there is none. */
-function playWanted() {
-  if (!playId || !currentJob || route !== 'render') return;
-  const wanted = playId === jobId && jobVideo.paused;
-  playId = null;
-  if (wanted) toggleFilm();
-}
 function startFilm() {
   showFilm(true);
-  // A browser that wants a click first leaves the map on screen: the first frames of the video are black.
+  // A browser that wants a click first leaves the map on the screen: the first frames of the video are black.
   jobVideo.play().catch((error) => { if (error.name === 'NotAllowedError' && !jobVideo.currentTime) showFilm(false); });
 }
 /** Down to nothing means muted: the button next to the slider brings back the volume from before. */
@@ -1066,10 +1316,9 @@ function renderFilm() {
   // Until its first picture has arrived the video lets the drawn one show through. Seeking keeps the picture it had.
   const ready = jobVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || (jobVideo.seeking && jobVideo.classList.contains('ready'));
   jobVideo.classList.toggle('ready', ready);
-  filmShade.hidden = jobVideo.hidden || !ready;
-  stageBox.dataset.covered = String(!filmShade.hidden);
-  if (!jobVideoUrl) { document.body.dataset.film = ''; return; }
-  const playing = !jobVideo.paused && !jobVideo.ended;
+  const playing = Boolean(jobVideoUrl) && !jobVideo.paused && !jobVideo.ended;
+  renderScreen.dataset.playing = String(playing);
+  if (!jobVideoUrl) return;
   const duration = Number.isFinite(jobVideo.duration) ? jobVideo.duration : 0;
   const share = duration ? jobVideo.currentTime / duration : 0;
   playIcon.setAttribute('href', playing ? '#i-pause' : '#i-play');
@@ -1077,165 +1326,22 @@ function renderFilm() {
   muteIcon.setAttribute('href', jobVideo.muted ? '#i-muted' : '#i-sound');
   muteToggle.setAttribute('aria-label', jobVideo.muted ? t('player.unmute') : t('player.mute'));
   volume.value = String(jobVideo.muted ? 0 : jobVideo.volume);
-  progressPercent.textContent = formatClock(jobVideo.currentTime);
-  progressState.textContent = duration ? formatClock(duration) : '';
+  jobFigure.textContent = formatClock(jobVideo.currentTime);
+  jobSecond.textContent = duration ? formatClock(duration) : '';
   seek.value = String(share * Number(seek.max));
   seek.setAttribute('aria-valuetext', t('player.at', { time: formatClock(jobVideo.currentTime), length: formatClock(duration) }));
   renderStrip(pictureOptions());
   strip.set(share);
   cancelAnimationFrame(filmFrame);
-  if (playing) filmFrame = requestAnimationFrame(renderFilm); else wakeFilm();
-}
-/** A finger cannot see what it is about to press: the controls stay away until the tap has ended in a click. */
-function isTapOnFilm(event) {
-  return document.body.dataset.film === 'running' && Boolean(event.pointerType) && event.pointerType !== 'mouse';
-}
-/** While the video runs and nobody touches anything, only the video is left on screen. */
-function wakeFilm() {
-  clearTimeout(filmIdle);
-  document.body.dataset.film = '';
-  if (jobVideoUrl && !jobVideo.paused && !jobVideo.hidden) {
-    filmIdle = setTimeout(() => { if (!jobVideo.paused && !jobVideo.controls && jobDetails.hidden && route === 'render') document.body.dataset.film = 'running'; }, FILM_IDLE_MS);
-  }
+  if (playing) filmFrame = requestAnimationFrame(renderFilm);
 }
 
-// ---- history: each render is a row with its own map as the picture ----
-async function loadHistory(message = null) {
-  try {
-    const response = await api(`/api/renders?limit=${HISTORY_LIMIT}`, { cache: 'no-store' });
-    const data = await readJson(response);
-    if (isUnauthorized(response, data)) { historyItems = null; historyMessage = { key: 'diagnostics.needsToken' }; }
-    else if (!response.ok || !Array.isArray(data?.renders)) historyMessage = { key: 'history.failed' };
-    else { historyItems = data.renders; historyMessage = message; stage.spare = historyItems.some((item) => !TERMINAL_STATUSES.includes(item.status)); }
-  } catch { historyMessage = { key: 'history.failed' }; }
-  if (historyItems?.some((item) => item.id === runningId && TERMINAL_STATUSES.includes(item.status))) releaseRenderTab();
-  renderHistory();
-  if (!jobShown || route !== 'render') syncPicture();
-  clearTimeout(historyTimer);
-  if (route === 'history' && historyItems?.some((item) => !TERMINAL_STATUSES.includes(item.status))) {
-    historyTimer = setTimeout(() => loadHistory(), HISTORY_POLL_MS);
-  }
-}
-function renderHistory() {
-  const items = historyItems ?? [];
-  historyStatus.textContent = historyMessage ? errorText(historyMessage) : '';
-  historyEmpty.hidden = !(Array.isArray(historyItems) && items.length === 0);
-  historyHint.hidden = items.length === 0;
-  for (const id of [...bands.keys()]) if (!items.some((item) => item.id === id)) bands.delete(id);
-  const entries = items.map(historyBand);
-  // Rows stay in the page while they are only updated: focus and pictures survive the next answer.
-  if (entries.length !== historyList.children.length || entries.some((entry, index) => entry !== historyList.children[index])) historyList.replaceChildren(...entries);
-}
-function historyBand(item) {
-  let band = bands.get(item.id);
-  if (!band) {
-    const entry = element('li', 'band');
-    const image = document.createElement('img');
-    image.alt = '';
-    const canvas = document.createElement('canvas');
-    canvas.setAttribute('aria-hidden', 'true');
-    const [info, actions] = [element('div', 'hinfo'), element('div', 'hact')];
-    entry.append(image, canvas, info, actions);
-    entry.dataset.picture = 'none';
-    band = { entry, image, canvas, info, actions, strip: new Strip(canvas, { marker: false }), open: false, drawn: '', acted: '', pictured: false };
-    bands.set(item.id, band);
-    bandSizes.observe(canvas);
-  }
-  band.item = item;
-  // The map arrives while the render waits for its turn.
-  if (!band.pictured && MAPPED_STATUSES.includes(item.status) && item.beatmap) { band.pictured = true; bandPictures.observe(band.entry); }
-  renderBand(band);
-  return band.entry;
-}
-async function showBandPicture(band) {
-  if (!band) return;
-  const showImage = (url) => {
-    band.image.addEventListener('load', () => band.image.classList.add('shown'), { once: true });
-    band.image.src = url;
-  };
-  const found = await loadPicture(band.item.id);
-  // The map may be gone from this disk; osu! still has its cover.
-  const cover = found?.url ? null : await loadCover(band.item.id);
-  if ((!found && !cover) || bands.get(band.item.id) !== band) return;
-  if (!found) { band.entry.dataset.picture = 'cover'; showImage(cover); return; }
-  band.entry.dataset.picture = 'map';
-  band.strip.show(found.scene, comboColors(found.scene, BUILT_IN_SKIN, {}));
-  renderBand(band);
-  if (found.url ?? cover) showImage(found.url ?? cover);
-}
-function renderBand(band) {
-  const { item, entry } = band;
-  const finished = TERMINAL_STATUSES.includes(item.status);
-  entry.dataset.status = item.status;
-  entry.dataset.gone = String(finished && !item.videoAvailable);
-  band.strip.set(item.status === 'completed' ? 1 : percent(item.progress) / 100);
-  const line = historyLine(item);
-  const drawn = JSON.stringify([line, band.open, currentLanguage]);
-  if (drawn !== band.drawn) {
-    band.drawn = drawn;
-    const title = element('h2', 'htitle');
-    const toggle = button(mapTitle(item.beatmap), '', () => { band.open = !band.open; renderBand(band); band.info.querySelector('button').focus({ preventScroll: true }); });
-    toggle.setAttribute('aria-expanded', String(band.open));
-    title.append(toggle);
-    const meta = element('p', 'hmeta');
-    meta.append(...line.map(([text, className]) => element('span', className, text)));
-    band.info.replaceChildren(title, meta);
-    if (band.open) {
-      const more = element('dl', 'hmore');
-      const facts = item.beatmap?.version ? [[t('facts.difficulty'), item.beatmap.version], ...renderFacts(item)] : renderFacts(item);
-      more.append(...factRows(facts));
-      band.info.append(more);
-    }
-  }
-  const acted = JSON.stringify([finished, item.videoAvailable, item.filesDeleted, currentLanguage]);
-  if (acted === band.acted) return;
-  band.acted = acted;
-  const open = () => { window.location.hash = `#/render/${item.id}`; };
-  const watch = () => { playId = item.id; open(); };
-  if (!finished) { band.actions.replaceChildren(button(t('history.follow'), 'glass', open)); return; }
-  band.actions.replaceChildren(...[
-    item.videoAvailable ? iconButton('i-play', t('history.preview'), 'glass round', watch) : null,
-    item.videoAvailable ? iconButton('i-dl', t('history.download'), 'glass round', () => downloadVideo(item.id)) : null,
-    item.filesDeleted ? null : iconButton('i-del', t('history.deleteFiles'), 'glass round', () => deleteHistoryFiles(item.id)),
-  ].filter(Boolean));
-}
-/** The one line under a title: when, which difficulty, who, how, and whatever is not as usual. */
-function historyLine(item) {
-  const running = !TERMINAL_STATUSES.includes(item.status);
-  return [
-    running ? [t(`status.${item.status}`, { position: item.queuePosition || '?', progress: percent(item.progress) }, item.status), 'now-running'] : null,
-    [relativeTime(item.createdAt), ''],
-    [item.beatmap?.version, ''],
-    [item.player, ''],
-    [item.mods, ''],
-    item.error ? [errorText(item.error), 'now-running'] : item.status === 'cancelled' ? [t('status.cancelled'), ''] : null,
-    item.status === 'completed' && !item.videoAvailable ? [t('history.deleted'), ''] : null,
-  ].filter((part) => part?.[0]);
-}
-async function deleteHistoryFiles(id) {
-  if (!window.confirm(t('history.confirmDelete'))) return;
-  let response;
-  try { response = await api(`/api/renders/${id}/files`, { method: 'DELETE' }); } catch { response = null; }
-  if (id === jobId) pollJob();
-  await loadHistory(response?.ok ? null : (response && (await readJson(response))?.error) ?? { key: 'history.failed' });
-}
-function mapTitle(beatmap) {
-  if (!beatmap?.title) return beatmap?.id ? `#${beatmap.id}` : t('history.unknownMap');
-  return beatmap.artist ? `${beatmap.artist} – ${beatmap.title}` : beatmap.title;
-}
-function fullMapTitle(beatmap) {
-  return beatmap?.title && beatmap.version ? `${mapTitle(beatmap)} [${beatmap.version}]` : mapTitle(beatmap);
+// ---- words ----
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
 }
 function formatTime(value) {
   return typeof value === 'number' ? new Date(value).toLocaleString(currentLanguage, { dateStyle: 'short', timeStyle: 'short' }) : '';
-}
-function relativeTime(value) {
-  if (typeof value !== 'number') return '';
-  const minutes = Math.min(0, Math.round((value - Date.now()) / 60_000));
-  if (Math.abs(minutes) >= 24 * 60) return formatTime(value);
-  const format = new Intl.RelativeTimeFormat(currentLanguage, { numeric: 'auto' });
-  if (minutes === 0) return format.format(0, 'second');
-  return Math.abs(minutes) < 60 ? format.format(minutes, 'minute') : format.format(Math.round(minutes / 60), 'hour');
 }
 /** 3:12, for positions and lengths. */
 function formatClock(seconds) {
@@ -1249,11 +1355,16 @@ function spokenDuration(value) {
   if (h > 0) return t('units.hours', { h, m });
   return m > 0 ? t('units.minutes', { m, s }) : t('units.seconds', { s });
 }
+/** Whole minutes, for estimates. */
+function roughDuration(seconds) {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return minutes < 60 ? t('units.wholeMinutes', { m: minutes }) : t('units.hours', { h: Math.floor(minutes / 60), m: minutes % 60 });
+}
 function formatSize(bytes) {
   return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 }
 function groupsOfThree(value) {
-  return String(Math.max(0, Math.round(value))).replace(/\B(?=(\d{3})+$)/g, ' ').split(' ');
+  return Math.max(0, Math.round(value)).toLocaleString(currentLanguage);
 }
 
 // ---- plugins (All settings → Plugins, built from /api/plugins manifests) ----
@@ -1282,10 +1393,14 @@ function pluginValue(plugin, option) {
 }
 function setPluginValue(id, key, value) {
   pluginValues = { ...pluginValues, [id]: { ...pluginValues[id], [key]: value } };
+  // The switch stands in two places.
+  for (const input of document.querySelectorAll(`[data-plugin="${CSS.escape(id)}"][data-plugin-key="${CSS.escape(key)}"]`)) if (input.type === 'checkbox') input.checked = value === true;
   optionsChanged();
 }
 function renderPlugins() {
   pluginsNone.hidden = plugins.length > 0;
+  quickPlugins.replaceChildren(...plugins.filter((plugin) => plugin.available)
+    .map((plugin) => pluginControl(plugin, PLUGIN_SWITCH, pluginText(plugin, (s) => s.name, plugin.name))));
   pluginList.replaceChildren(...plugins.map((plugin) => {
     const block = document.createElement('div');
     block.className = 'plugin';
@@ -1296,18 +1411,17 @@ function renderPlugins() {
     about.className = 'note';
     about.textContent = plugin.available ? pluginText(plugin, (s) => s.description, plugin.description ?? '')
       : t('settings.plugins.unavailable', { reason: plugin.reason ?? '' });
-    const enabled = { key: PLUGIN_ENABLED, type: 'toggle', default: false };
-    const controls = [enabled, ...(Array.isArray(plugin.options) ? plugin.options : [])].map((option) => pluginControl(plugin, option));
+    const controls = [PLUGIN_SWITCH, ...(Array.isArray(plugin.options) ? plugin.options : [])].map((option) => pluginControl(plugin, option));
     block.replaceChildren(title, about, ...controls);
     return block;
   }));
   if (settingsSearch.value) filterSettings();
 }
-function pluginControl(plugin, option) {
+function pluginControl(plugin, option, words = null) {
   const label = document.createElement('label');
   const name = document.createElement('span');
-  name.textContent = option.key === PLUGIN_ENABLED ? t('settings.plugins.enable')
-    : pluginText(plugin, (s) => s.options?.[option.key]?.label, option.key);
+  name.textContent = words ?? (option.key === PLUGIN_ENABLED ? t('settings.plugins.enable')
+    : pluginText(plugin, (s) => s.options?.[option.key]?.label, option.key));
   const value = pluginValue(plugin, option);
   let input;
   if (option.type === 'toggle') {
@@ -1353,28 +1467,50 @@ function pluginOptions() {
   return JSON.parse(JSON.stringify(pluginValues));
 }
 
-// ---- skins: the chosen one plays the map on screen ----
+// ---- skins ----
 async function loadSkins() {
-  let names = [];
-  let loaded = false;
   try {
     const response = await api('/api/skins', { cache: 'no-store' });
     const data = await readJson(response);
-    loaded = response.ok && Array.isArray(data?.skins);
-    if (loaded) names = data.skins.map((skin) => skin?.name).filter((name) => typeof name === 'string');
-  } catch { /* keep the built-in default only */ }
-  skinNames = ['default', ...names.filter((name) => name !== 'default')];
-  const wanted = skinSelect.dataset.wanted ?? skinSelect.value;
-  skinSelect.replaceChildren(...skinNames.map((name) => {
+    if (response.ok && Array.isArray(data?.skins)) {
+      const names = data.skins.map((skin) => skin?.name).filter((name) => typeof name === 'string');
+      skinNames = ['default', ...names.filter((name) => name !== 'default')];
+      skinsLoaded = true;
+    }
+  } catch { /* keep what is known */ }
+  // A skin that was removed from the server cannot be asked for any more.
+  if (skinsLoaded && !skinNames.includes(nextOptions.skin)) {
+    nextOptions = { ...nextOptions, skin: 'default' };
+    storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(nextOptions));
+  }
+  if (skinsLoaded && shownSkin && !skinNames.includes(shownSkin)) shownSkin = nextOptions.skin;
+  listSkinChoices(targetOptions().skin);
+  drawSkinCard(); renderSkins(); syncOptions();
+}
+/** Until the server has said which skins there are, the wanted one stands in the list as well. */
+function listSkinChoices(wanted = 'default') {
+  const names = skinsLoaded || skinNames.includes(wanted) ? skinNames : [...skinNames, wanted];
+  skinSelect.replaceChildren(...names.map((name) => {
     const option = document.createElement('option');
     option.value = name;
-    if (name === 'default') { option.dataset.i18n = 'settings.skin.default'; option.textContent = t('settings.skin.default'); } else option.textContent = name;
+    if (name === 'default') { option.dataset.i18n = 'settings.skin.default'; option.textContent = t('settings.skin.default', {}, 'Default'); } else option.textContent = name;
     return option;
   }));
-  skinSelect.value = skinNames.includes(wanted) ? wanted : 'default';
-  // Keep waiting for the wanted skin while the list can't load (missing token, server down).
-  if (loaded && skinSelect.dataset.wanted !== undefined) { delete skinSelect.dataset.wanted; rememberOptions(); }
-  renderSkins(); syncOptions();
+  skinSelect.value = names.includes(wanted) ? wanted : 'default';
+}
+function chooseSkin(name) {
+  if (!name) return;
+  skinSelect.value = name; optionsChanged();
+}
+async function drawSkinCard() {
+  const name = skinSelect.value;
+  setText(skinName, skinLabel(name));
+  await drawSign(skinSign, name, () => skinSelect.value === name);
+}
+/** A hit circle of the skin on the picture of its main menu. */
+async function drawSign(canvas, name, wanted = () => true) {
+  const skin = await loadSkin(name, SKIN_SIGN_ELEMENTS);
+  if (wanted()) drawSkin(canvas, skin, comboColors(null, skin, {})[0]);
 }
 /** Colours and pictures of a skin. `only`: fetch just these elements (the small signs need four). */
 async function loadSkin(name, only = null) {
@@ -1400,31 +1536,33 @@ async function loadSkinImage(name, element) {
   } catch { return null; }
 }
 function renderSkins() {
-  const chosen = skinSelect.value;
-  skinsTitle.textContent = skinLabel(chosen);
-  const shown = [...skinList.querySelectorAll('canvas')].map((canvas) => canvas.dataset.name);
-  const changed = JSON.stringify(shown) !== JSON.stringify(skinNames);
-  if (changed) {
+  if (route !== 'skins' || !messages) return;
+  skinsTitle.textContent = skinLabel(shownSkin);
+  const used = shownSkin === nextOptions.skin;
+  skinUse.textContent = used ? t('skins.used') : t('skins.use'); skinUse.disabled = used;
+  const listed = [...skinList.querySelectorAll('canvas')].map((canvas) => canvas.dataset.name);
+  if (JSON.stringify(listed) !== JSON.stringify(skinNames)) {
     skinList.replaceChildren(...skinNames.map((name) => {
-      const entry = element('li', '');
-      const choose = button('', '', () => { skinSelect.value = name; optionsChanged(); renderSkins(); });
-      const canvas = document.createElement('canvas');
+      const entry = element('li', 'entry');
+      const choose = button('', 'hit', () => { shownSkin = name; renderSkins(); syncPicture(); if (PHONE.matches) window.scrollTo({ top: 0 }); });
+      const [canvas, words] = [element('canvas', 'thumb'), element('span', 'words')];
       canvas.dataset.name = name; canvas.setAttribute('aria-hidden', 'true');
-      choose.append(canvas, element('span', ''));
+      words.append(element('b', ''));
+      choose.append(canvas, words, element('span', 'side'));
       entry.append(choose);
       skinSigns.observe(canvas);
       return entry;
     }));
   }
   for (const [index, name] of skinNames.entries()) {
-    const choose = skinList.children[index].firstChild;
-    choose.setAttribute('aria-pressed', String(name === chosen));
-    choose.lastChild.textContent = skinLabel(name);
-    choose.title = skinLabel(name);
+    const entry = skinList.children[index];
+    entry.dataset.current = String(name === shownSkin);
+    entry.firstChild.setAttribute('aria-pressed', String(name === shownSkin));
+    setText(entry.querySelector('b'), skinLabel(name));
+    setText(entry.querySelector('.side'), name === nextOptions.skin ? t('skins.used') : '');
   }
-  if (changed) showChosenSkin();
 }
-/** Every part of the chosen skin, below the play. */
+/** Every part of the skin, below the play. */
 function renderParts(name, skin) {
   if (route !== 'skins') return;
   const key = JSON.stringify([name, currentLanguage]);
@@ -1443,26 +1581,31 @@ function renderParts(name, skin) {
 
 // ---- playing on the skins page ----
 function onField(input) {
-  return route === 'skins' && picture.scene === practice && !stage.still.matches && !document.querySelector('dialog[open]')
-    && !input.target.closest?.(CONTROLS) && window.scrollY < stageBox.clientHeight / 2 && stage.covers(input.clientX, input.clientY + window.scrollY);
+  if (route !== 'skins' || picture.scene !== practice || stage.still.matches || document.querySelector('dialog[open]') || !skinScreen.contains(input.target)) return false;
+  return stage.covers(...onStage(input));
 }
-function moveHand({ clientX: x, clientY, pointerType }) {
-  const y = clientY + window.scrollY;
+/** Where on the picture the pointer is. */
+function onStage({ clientX, clientY }) {
+  const { left, top } = stageBox.getBoundingClientRect();
+  return [clientX - left, clientY - top];
+}
+function moveHand(input) {
+  const [x, y] = onStage(input);
   if (!stage.hand) {
-    const play = new Hands(practice, { onHit: () => skinSounds.play(skinSelect.value, 'hit'), onBreak: () => skinSounds.play(skinSelect.value, 'break') });
+    const play = new Hands(practice, { onHit: () => skinSounds.play(shownSkin, 'hit'), onBreak: () => skinSounds.play(shownSkin, 'break') });
     play.restart(stage.now);
     stage.hand = { play, x, y, trail: [] };
     document.body.dataset.playing = 'true';
   }
   const { hand } = stage;
-  if (pointerType !== 'touch') hand.trail.push({ x: hand.x, y: hand.y, at: performance.now() });
+  if (input.pointerType !== 'touch') hand.trail.push({ x: hand.x, y: hand.y, at: performance.now() });
   hand.x = x; hand.y = y;
   clearTimeout(handIdle);
-  handIdle = setTimeout(dropHand, pointerType === 'touch' ? HAND_IDLE_TOUCH_MS : HAND_IDLE_MS);
+  handIdle = setTimeout(dropHand, input.pointerType === 'touch' ? HAND_IDLE_TOUCH_MS : HAND_IDLE_MS);
 }
 function pressHand() {
   const { hand } = stage;
-  const name = skinSelect.value;
+  const name = shownSkin;
   loadSkin(name, []).then((skin) => skinSounds.load(name, skin.sounds ?? []));
   hand.play.press(...stage.field(hand.x, hand.y), stage.now);
 }
@@ -1472,17 +1615,13 @@ function dropHand() {
   stage.hand = null;
   delete document.body.dataset.playing;
 }
-
-function showChosenSkin() {
-  skinList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-}
 function skinLabel(name) {
-  return name === 'default' ? t('settings.skin.default') : name;
+  return !name || name === 'default' ? t('settings.skin.default', {}, 'Default') : name;
 }
 async function uploadSkin(file) {
   if (!file || skinBusy) return;
   if (!file.name.toLowerCase().endsWith('.osk')) { showSkin({ code: 'SKIN_INVALID' }, 'error'); return; }
-  skinBusy = true; skinDrop.setAttribute('aria-busy', 'true');
+  skinBusy = true; skinAdd.disabled = true;
   showSkin({ key: 'skins.uploading' }, 'info');
   try {
     const form = new FormData();
@@ -1492,12 +1631,13 @@ async function uploadSkin(file) {
     if (!response.ok || typeof data?.name !== 'string') { showSkin(data?.error ?? { key: 'skins.failed' }, 'error'); return; }
     // An upload may replace a skin of the same name.
     skins.delete(data.name); skinSounds.forget(data.name); partsKey = null; skinList.replaceChildren();
-    skinSelect.dataset.wanted = data.name;
+    shownSkin = data.name;
     await loadSkins();
+    syncPicture();
     showSkin({ key: 'skins.installed', vars: { name: data.name } }, 'ok');
   } catch {
     showSkin({ key: 'skins.failed' }, 'error');
-  } finally { skinBusy = false; skinDrop.setAttribute('aria-busy', 'false'); }
+  } finally { skinBusy = false; skinAdd.disabled = false; }
 }
 function showSkin(problem, tone) {
   skinMessage = { problem, tone }; renderSkinStatus();
@@ -1535,7 +1675,6 @@ function renderHealth() {
   rendererStatus.dataset.state = degraded ? 'bad' : 'ok';
   // Only a problem is worth a place next to the navigation.
   rendererNotice.hidden = !degraded;
-  syncInsets();
   rendererNotice.textContent = reason || t('diagnostics.renderer.degraded');
   const reporting = health.reportWebhook === true;
   diagSend.hidden = !reporting; diagAutoSend.hidden = !reporting; diagPrivacy.hidden = reporting;
@@ -1665,7 +1804,6 @@ async function loadUpdate() {
 function renderUpdate() {
   const available = update?.available === true && typeof update.latest === 'string';
   updateOpen.hidden = !available && !updateMessage;
-  syncInsets();
   if (updateOpen.hidden) { showUpdate(false); return; }
   updateOpen.textContent = available ? t('update.available', { version: update.latest }) : t('update.title');
   updateBanner.dataset.tone = updateMessage?.tone ?? 'info';
@@ -1748,10 +1886,10 @@ async function setLanguage(language) {
   messages = loaded.messages;
   currentLanguage = loaded.language;
   document.documentElement.lang = loaded.language;
-  for (const button of languageButtons) button.setAttribute('aria-pressed', String(button.dataset.lang === loaded.language));
+  languageSelect.value = loaded.language;
   applyTranslations();
-  renderSwitchState(); renderPresets(); renderPresetStatus();
-  renderHealth(); renderJob(); renderFilm(); renderHistory(); renderSkins(); renderSkinStatus();
+  renderPresets(); renderPresetStatus();
+  renderHealth(); renderAll(); renderFilm(); renderSkins(); renderSkinStatus(); drawSkinCard();
   renderDiagnosticsStatus(); renderProbes(); renderUpdate(); renderPlugins();
   if (settingsSearch.value) filterSettings();
 }
@@ -1810,18 +1948,17 @@ function requireToken() {
   if (tokenNeeded) return;
   tokenNeeded = true;
   tokenError.hidden = changingToken || !token.value;
-  renderBlocks(); renderScore(pictureOptions());
+  renderAll();
 }
 function useToken() {
   storageSet(sessionStorage, TOKEN_STORAGE_KEY, token.value || null);
-  tokenNeeded = false; changingToken = false; historyItems = null; historyMessage = null; pictureKey = null;
-  skins.clear(); skins.set('default', BUILT_IN_SKIN); pictures.clear();
-  renderBlocks();
-  loadSkins(); loadPlugins(); loadHistory(); loadUpdate();
-  if (jobId) startJobPolling();
+  tokenNeeded = false; changingToken = false; items = null; visitor = null; pictureKey = null;
+  skins.clear(); skins.set('default', BUILT_IN_SKIN); pictures.clear(); covers.clear(); rows.clear();
+  renderAll();
+  loadSkins(); loadPlugins(); loadQueue(); loadUpdate(); uploads.next();
 }
 function acceptToken() {
-  tokenNeeded = false; renderBlocks();
+  tokenNeeded = false; renderAll();
 }
 function isInside(box, { clientX, clientY }) {
   const { left, right, top, bottom } = box.getBoundingClientRect();
