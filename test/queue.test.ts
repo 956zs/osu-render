@@ -241,7 +241,11 @@ test('stopping the service leaves the running render and its replay for the next
     await access(replay);
     assert.deepEqual(rendered, ['a'], 'nothing new is started');
     assert.deepEqual(events, []);
-    assert.deepEqual(database.recoverInterrupted().map((row) => row.id), ['a']);
+    const waiting = await upload('c').then(() => database.db.prepare("UPDATE renders SET status = 'downloading' WHERE id = 'c'").run());
+    assert.equal(waiting.changes, 1);
+    assert.deepEqual(database.recoverInterrupted().map((row) => row.id), ['c'], 'only its map has to be looked for');
+    assert.deepEqual(['a', 'b', 'c'].map((id) => database.getRender(id)?.status), ['queued', 'queued', 'resolving']);
+    assert.deepEqual([database.nextQueued()?.id, database.getRender('a')?.started_at, database.getRender('a')?.progress], ['a', null, 0], 'first again');
   });
 });
 

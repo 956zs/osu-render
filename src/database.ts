@@ -259,11 +259,12 @@ export class RenderDatabase {
     return row.count + 1;
   }
 
+  /** After a stop: what danser worked on waits at its old place again. Answers the renders whose map has to be looked for. */
   recoverInterrupted(): RenderRow[] {
-    const rows = this.db.prepare(`SELECT * FROM renders WHERE status IN
-      ('uploaded','resolving','downloading','rendering','finalizing')`).all() as RenderRow[];
-    this.db.prepare(`UPDATE renders SET status = 'resolving', progress = 0, started_at = NULL,
-      updated_at = ? WHERE status IN ('uploaded','resolving','downloading','rendering','finalizing')`).run(Date.now());
+    this.db.prepare(`UPDATE renders SET status = 'queued', progress = 0, started_at = NULL, updated_at = ?
+      WHERE status IN ('rendering','finalizing')`).run(Date.now());
+    const rows = this.db.prepare("SELECT * FROM renders WHERE status IN ('uploaded','resolving','downloading') ORDER BY sort_key ASC").all() as RenderRow[];
+    this.db.prepare("UPDATE renders SET status = 'resolving', progress = 0, updated_at = ? WHERE status IN ('uploaded','resolving','downloading')").run(Date.now());
     return rows;
   }
 
