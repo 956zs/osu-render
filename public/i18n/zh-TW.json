@@ -1,12 +1,12 @@
 {
   "app": {
-    "title": "osu! Render"
+    "title": "osu! Render",
+    "progress": "{progress}% osu! Render"
   },
   "nav": {
     "skip": "跳到主要內容",
     "label": "分頁",
     "render": "渲染",
-    "history": "歷史紀錄",
     "skins": "Skin",
     "diagnostics": "診斷"
   },
@@ -55,18 +55,14 @@
     "title": "更新"
   },
   "upload": {
-    "limits": "一個 .osr 檔案，上限 5 MiB，僅支援 osu!standard",
     "token": "這台伺服器需要 token",
     "tokenLabel": "服務 Token",
-    "choose": "選擇檔案",
     "tokenSave": "繼續",
     "tokenChange": "更換 token"
   },
   "quick": {
     "more": "所有設定",
     "skipIntro": "跳過前奏",
-    "on": "開啟",
-    "off": "關閉",
     "speed": "速度",
     "speedFast": "最快",
     "speedBalanced": "平衡",
@@ -87,29 +83,25 @@
     "name": "替目前的設定取名"
   },
   "job": {
-    "steps": {
-      "uploaded": "已上傳",
-      "resolving": "找到圖譜",
-      "downloading": "圖譜已下載",
-      "queued": "排隊中",
-      "rendering": "渲染中",
-      "completed": "完成"
-    },
     "progress": "渲染進度",
     "download": "下載 MP4",
     "retry": "再試一次",
     "cancel": "取消",
-    "another": "再渲染一個",
-    "untitled": "你的 replay",
     "notFound": "找不到這次渲染",
-    "cancelled": "這次渲染已取消。",
     "uploadFailed": "上傳失敗，請檢查網路連線後再試。",
-    "stages": "階段",
     "activeLede": "你可以關閉這個分頁，任務會在伺服器上繼續進行。",
     "expired": "影片檔案已被刪除",
     "timeLeft": "剩 {time}",
     "offline": "連不上伺服器，持續重試中",
-    "unreachable": "連不上伺服器，請檢查網路連線後再試。"
+    "unreachable": "連不上伺服器，請檢查網路連線後再試。",
+    "first": "移到最前面",
+    "again": "再渲染一次",
+    "againHint": "使用這一頁目前的設定",
+    "remove": "移除",
+    "details": "詳細資料",
+    "deleteFiles": "刪除影片",
+    "confirmDelete": "要刪除這次渲染的影片、replay 與日誌嗎？刪除後無法復原。",
+    "failed": "沒有成功，請再試一次。"
   },
   "status": {
     "uploaded": "已上傳",
@@ -127,7 +119,7 @@
     "INVALID_REPLAY": "這不是有效的 .osr replay 檔案。",
     "UNSUPPORTED_MODE": "僅支援 osu!standard 的 replay。",
     "REPLAY_TOO_LARGE": "replay 超過 5 MiB 上限。",
-    "TOO_MANY_REQUESTS": "上傳次數過多，請等目前的 render 完成後再試。",
+    "TOO_MANY_REQUESTS": "一次上傳太多了，請等一分鐘再試。",
     "QUEUE_FULL": "渲染佇列已滿，請稍後再試。",
     "RENDERER_UNAVAILABLE": "伺服器的渲染器尚未就緒，請稍後再試或查看診斷報告。",
     "STORAGE_LOW": "伺服器磁碟空間不足，請稍後再試。",
@@ -147,10 +139,11 @@
     "SKIN_INVALID": "這個檔案不是可用的 osu! Skin，請上傳從 osu! 匯出或下載的 .osk 檔。",
     "SKIN_TOO_LARGE": "這個 Skin 超過伺服器允許的大小。",
     "RENDER_EXPIRED": "這部影片已被刪除（已過保存期限，或檔案已被移除）。",
-    "RENDER_ACTIVE": "這個渲染還在進行中，請先取消再刪除檔案。",
+    "RENDER_ACTIVE": "這個渲染還在進行中。",
     "UPDATE_NOT_PORTABLE": "只有用 start.bat 啟動的 Windows 可攜版 zip 才能在程式內更新。從原始碼安裝的請用 git pull 更新。",
     "UPDATE_BUSY": "還有影片正在算圖，或已經在更新中。等它完成後再試一次。",
-    "UPDATE_FAILED": "無法下載或驗證更新，沒有任何檔案被變更。請稍後再試。"
+    "UPDATE_FAILED": "無法下載或驗證更新，沒有任何檔案被變更。請稍後再試。",
+    "REPLAY_GONE": "這次渲染的 replay 已經刪除，請重新加入檔案。"
   },
   "settings": {
     "title": "所有設定",
@@ -222,26 +215,19 @@
       "none": "這台伺服器沒有安裝外掛。伺服器擁有者用 npm run plugin 安裝。",
       "enable": "這次渲染使用",
       "unavailable": "這台伺服器無法使用：{reason}"
-    }
-  },
-  "history": {
-    "title": "歷史紀錄",
-    "hint": "你最近的 20 次渲染。檔案過一段時間後會自動刪除。",
-    "refresh": "重新整理",
-    "empty": "還沒有渲染過影片",
-    "emptyAction": "渲染 replay",
-    "failed": "無法載入歷史紀錄。",
-    "unknownMap": "未知圖譜",
-    "deleted": "檔案已刪除",
-    "preview": "播放",
-    "download": "下載",
-    "deleteFiles": "刪除檔案",
-    "confirmDelete": "要刪除這次渲染的影片、replay 與日誌嗎？刪除後無法復原。",
-    "follow": "看進度"
+    },
+    "open": "設定",
+    "next": "接下來的 replay",
+    "waiting": "等待中的 {count} 個",
+    "target": "要改哪些的設定",
+    "one": "只改這個",
+    "all": "全部 {count} 個",
+    "started": "這個已經開始渲染，設定沒有改到。",
+    "notChanged": "沒有改到等待中的設定，請再試一次。"
   },
   "skins": {
     "uploading": "正在上傳並安裝 Skin…",
-    "installed": "已安裝「{name}」，下一次渲染會使用它。",
+    "installed": "已安裝「{name}」。",
     "failed": "Skin 上傳失敗，請檢查網路連線後再試一次。",
     "upload": "上傳 .osk",
     "play": "點圓圈就能打，也可以按 Z 和 X。",
@@ -253,7 +239,10 @@
       "numbers": "數字",
       "results": "判定",
       "combo": "連擊數"
-    }
+    },
+    "list": "已安裝的 Skin",
+    "use": "用這個 Skin",
+    "used": "使用中"
   },
   "diagnostics": {
     "title": "診斷",
@@ -299,8 +288,8 @@
   },
   "render": {
     "title": "把 replay 拖到這裡",
-    "titleTouch": "選一個 replay",
-    "release": "放開就開始渲染"
+    "titleTouch": "選擇要渲染的 replay",
+    "release": "放開就會加入"
   },
   "player": {
     "play": "播放",
@@ -315,18 +304,43 @@
   "units": {
     "hours": "{h} 小時 {m} 分",
     "minutes": "{m} 分 {s} 秒",
-    "seconds": "{s} 秒"
+    "seconds": "{s} 秒",
+    "wholeMinutes": "{m} 分鐘"
   },
   "facts": {
     "mapper": "作圖者",
     "player": "玩家",
     "mods": "Mods",
-    "difficulty": "難度",
     "length": "長度",
     "speed": "渲染速度",
     "averageSpeed": "平均速度",
     "renderTime": "渲染時間",
     "size": "檔案大小",
-    "keptUntil": "保留到"
+    "keptUntil": "保留到",
+    "score": "分數",
+    "accuracy": "準確率",
+    "combo": "最大連擊"
+  },
+  "queue": {
+    "label": "佇列",
+    "add": "加入 replay",
+    "choose": "選擇 replay",
+    "running": "渲染中",
+    "waiting": "等待中",
+    "waitingTime": "等待中，約 {time}",
+    "cancelAll": "全部取消",
+    "unfinished": "沒有完成",
+    "retryAll": "全部重試",
+    "clear": "清除",
+    "done": "完成",
+    "downloadAll": "下載 {count} 個",
+    "earlier": "影片已刪除",
+    "more": "顯示更多",
+    "cancelOne": "取消 {name}",
+    "retryOne": "再渲染一次 {name}",
+    "downloadOne": "下載 {name}",
+    "place": "{name} 現在是第 {position} 個",
+    "failed": "無法載入佇列。",
+    "unknownMap": "未知圖譜"
   }
 }

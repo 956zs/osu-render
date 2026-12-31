@@ -1,12 +1,12 @@
 {
   "app": {
-    "title": "osu! Render"
+    "title": "osu! Render",
+    "progress": "{progress}% osu! Render"
   },
   "nav": {
     "skip": "Skip to content",
     "label": "Sections",
     "render": "Render",
-    "history": "History",
     "skins": "Skins",
     "diagnostics": "Diagnostics"
   },
@@ -55,18 +55,14 @@
     "title": "Update"
   },
   "upload": {
-    "limits": "One .osr file, up to 5 MiB, osu!standard only",
     "token": "This server needs a token",
     "tokenLabel": "Service token",
-    "choose": "Choose file",
     "tokenSave": "Continue",
     "tokenChange": "Change token"
   },
   "quick": {
     "more": "All settings",
     "skipIntro": "Skip intro",
-    "on": "On",
-    "off": "Off",
     "speed": "Speed",
     "speedFast": "Fastest",
     "speedBalanced": "Balanced",
@@ -87,29 +83,25 @@
     "name": "Name for the current settings"
   },
   "job": {
-    "steps": {
-      "uploaded": "Uploaded",
-      "resolving": "Beatmap found",
-      "downloading": "Beatmap downloaded",
-      "queued": "Queued",
-      "rendering": "Rendering",
-      "completed": "Done"
-    },
     "progress": "Render progress",
     "download": "Download MP4",
     "retry": "Try again",
     "cancel": "Cancel",
-    "another": "Render another",
-    "untitled": "Your replay",
     "notFound": "Render not found",
-    "cancelled": "This render was cancelled.",
     "uploadFailed": "Upload failed. Check your connection and try again.",
-    "stages": "Stages",
     "activeLede": "You can close this tab, the job keeps going on the server.",
     "expired": "The video file was deleted",
     "timeLeft": "{time} left",
     "offline": "No connection to the server, trying again",
-    "unreachable": "Couldn't reach the server. Check your connection and try again."
+    "unreachable": "Couldn't reach the server. Check your connection and try again.",
+    "first": "Render next",
+    "again": "Render again",
+    "againHint": "Uses the settings on this page",
+    "remove": "Remove",
+    "details": "Details",
+    "deleteFiles": "Delete video",
+    "confirmDelete": "Delete the video, replay and log of this render? This can't be undone.",
+    "failed": "That didn't work. Try again."
   },
   "status": {
     "uploaded": "Uploaded",
@@ -127,7 +119,7 @@
     "INVALID_REPLAY": "This file isn't a valid .osr replay.",
     "UNSUPPORTED_MODE": "Only osu!standard replays are supported.",
     "REPLAY_TOO_LARGE": "The replay exceeds the 5 MiB limit.",
-    "TOO_MANY_REQUESTS": "Too many uploads. Wait for your current renders to finish, then try again.",
+    "TOO_MANY_REQUESTS": "Too many uploads at once. Wait a minute, then try again.",
     "QUEUE_FULL": "The render queue is full. Try again later.",
     "RENDERER_UNAVAILABLE": "The renderer isn't ready on the server. Try again later or check the diagnostics report.",
     "STORAGE_LOW": "The server is low on disk space. Try again later.",
@@ -147,10 +139,11 @@
     "SKIN_INVALID": "That file isn't a usable osu! skin. Upload an .osk exported from osu! or a skin download.",
     "SKIN_TOO_LARGE": "That skin is larger than this server allows.",
     "RENDER_EXPIRED": "This video was deleted, either because it expired or because its files were removed.",
-    "RENDER_ACTIVE": "This render is still running. Cancel it before deleting its files.",
+    "RENDER_ACTIVE": "This render is still in progress.",
     "UPDATE_NOT_PORTABLE": "In-app updates only work in the Windows portable zip started with start.bat. Update a source install with git pull.",
     "UPDATE_BUSY": "A render is still running or an update is already in progress. Try again once it finishes.",
-    "UPDATE_FAILED": "The update couldn't be downloaded or verified. Nothing was changed. Try again later."
+    "UPDATE_FAILED": "The update couldn't be downloaded or verified. Nothing was changed. Try again later.",
+    "REPLAY_GONE": "The replay of this render was deleted. Add the file again."
   },
   "settings": {
     "title": "All settings",
@@ -222,26 +215,19 @@
       "none": "No plugins installed on this server. The server owner installs them with npm run plugin.",
       "enable": "Use for this render",
       "unavailable": "Not available on this server: {reason}"
-    }
-  },
-  "history": {
-    "title": "History",
-    "hint": "Your last 20 renders. Files are deleted automatically after a while.",
-    "refresh": "Refresh",
-    "empty": "Nothing rendered yet",
-    "emptyAction": "Render a replay",
-    "failed": "Couldn't load the history.",
-    "unknownMap": "Unknown beatmap",
-    "deleted": "Files deleted",
-    "preview": "Play",
-    "download": "Download",
-    "deleteFiles": "Delete files",
-    "confirmDelete": "Delete the video, replay and log of this render? This can't be undone.",
-    "follow": "Watch progress"
+    },
+    "open": "Settings",
+    "next": "Next replays",
+    "waiting": "{count} waiting",
+    "target": "Change the settings of",
+    "one": "Only this one",
+    "all": "All {count}",
+    "started": "It has already started, so its settings stay as they were.",
+    "notChanged": "Couldn't change the settings of the waiting renders. Try again."
   },
   "skins": {
     "uploading": "Uploading and installing the skin…",
-    "installed": "Installed \"{name}\". It will be used for your next render.",
+    "installed": "Installed \"{name}\".",
     "failed": "Couldn't upload the skin. Check your connection and try again.",
     "upload": "Upload .osk",
     "play": "Click the circles to play. Z and X work too.",
@@ -253,7 +239,10 @@
       "numbers": "Numbers",
       "results": "Results",
       "combo": "Combo"
-    }
+    },
+    "list": "Installed skins",
+    "use": "Use this skin",
+    "used": "In use"
   },
   "diagnostics": {
     "title": "Diagnostics",
@@ -298,9 +287,9 @@
     "never": "It never includes tokens, secrets, IP addresses or player names."
   },
   "render": {
-    "title": "Drop a replay here",
-    "titleTouch": "Choose a replay",
-    "release": "Let go to render it"
+    "title": "Drop replays here",
+    "titleTouch": "Choose replays to render",
+    "release": "Let go to add them"
   },
   "player": {
     "play": "Play",
@@ -315,18 +304,43 @@
   "units": {
     "hours": "{h} h {m} min",
     "minutes": "{m} min {s} s",
-    "seconds": "{s} s"
+    "seconds": "{s} s",
+    "wholeMinutes": "{m} min"
   },
   "facts": {
     "mapper": "Mapper",
     "player": "Player",
     "mods": "Mods",
-    "difficulty": "Difficulty",
     "length": "Length",
     "speed": "Render speed",
     "averageSpeed": "Average speed",
     "renderTime": "Render time",
     "size": "File size",
-    "keptUntil": "Kept until"
+    "keptUntil": "Kept until",
+    "score": "Score",
+    "accuracy": "Accuracy",
+    "combo": "Max combo"
+  },
+  "queue": {
+    "label": "Queue",
+    "add": "Add replays",
+    "choose": "Choose replays",
+    "running": "Rendering",
+    "waiting": "Waiting",
+    "waitingTime": "Waiting, about {time}",
+    "cancelAll": "Cancel all",
+    "unfinished": "Not finished",
+    "retryAll": "Try all again",
+    "clear": "Clear",
+    "done": "Finished",
+    "downloadAll": "Download {count}",
+    "earlier": "Video deleted",
+    "more": "Show more",
+    "cancelOne": "Cancel {name}",
+    "retryOne": "Render {name} again",
+    "downloadOne": "Download {name}",
+    "place": "{name} is number {position}",
+    "failed": "Couldn't load the queue.",
+    "unknownMap": "Unknown beatmap"
   }
 }

@@ -6,7 +6,7 @@ const ERROR_CODES = [
   'INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', 'TOO_MANY_REQUESTS', 'QUEUE_FULL',
   'RENDERER_UNAVAILABLE', 'STORAGE_LOW', 'UNAUTHORIZED', 'FORBIDDEN', 'INVALID_OPTIONS', 'BEATMAP_NOT_FOUND',
   'BEATMAP_DOWNLOAD_FAILED', 'BEATMAP_INVALID_ARCHIVE', 'BEATMAP_CHECKSUM_MISMATCH', 'RENDER_FAILED',
-  'RENDER_TIMEOUT', 'RENDER_STALLED', 'INTERNAL_ERROR', 'REPORT_WEBHOOK_DISABLED', 'REPORT_SEND_FAILED', 'SKIN_INVALID', 'SKIN_TOO_LARGE', 'RENDER_EXPIRED', 'RENDER_ACTIVE',
+  'RENDER_TIMEOUT', 'RENDER_STALLED', 'INTERNAL_ERROR', 'REPORT_WEBHOOK_DISABLED', 'REPORT_SEND_FAILED', 'SKIN_INVALID', 'SKIN_TOO_LARGE', 'RENDER_EXPIRED', 'RENDER_ACTIVE', 'REPLAY_GONE',
   'UPDATE_NOT_PORTABLE', 'UPDATE_BUSY', 'UPDATE_FAILED',
 ];
 const JOB_STATUSES = [
@@ -16,7 +16,7 @@ const PREFLIGHT_REASONS = [
   'renderer_unavailable', 'display_unavailable', 'hardware_encoder_unavailable', 'encoder_unavailable', 'storage_low',
 ];
 const ENCODER_LABELS = ['nvenc', 'amf', 'qsv', 'x264', 'unknown'];
-const TRANSLATED_ATTRIBUTES = ['placeholder', 'aria-label'];
+const TRANSLATED_ATTRIBUTES = ['placeholder', 'aria-label', 'title'];
 
 interface TranslatableElement { tag: string; attributes: Map<string, string>; text: string | null }
 
@@ -150,7 +150,7 @@ test('script references only existing keys and every key is used', async () => {
   assert.ok(staticKeys.length > 10);
   assert.deepEqual(staticKeys.filter((key) => !english.has(key)), []);
   const dynamicPrefixes = [...script.matchAll(/\bt\(`([a-z][\w.]*)\.\$\{/g)].map((match) => `${match[1]}.`);
-  assert.deepEqual([...new Set(dynamicPrefixes)].sort(), ['encoder.', 'errors.', 'job.steps.', 'reason.', 'renderer.kind.', 'skins.parts.', 'status.']);
+  assert.deepEqual([...new Set(dynamicPrefixes)].sort(), ['encoder.', 'errors.', 'reason.', 'renderer.kind.', 'skins.parts.', 'status.']);
   const markupKeys = [...markup.matchAll(/\sdata-i18n(?:-[a-z-]+)?="([a-z][\w.]*)"/g)].map((match) => match[1]);
   const used = new Set([...staticKeys, ...markupKeys]);
   const unused = [...english.keys()].filter((key) => !used.has(key) && !dynamicPrefixes.some((prefix) => key.startsWith(prefix)));
@@ -166,10 +166,10 @@ test('every README calls the skin cursor switch what the page calls it', async (
 
 test('language switcher lists exactly the shipped locales with autonyms', async () => {
   const { markup } = await pageParts();
-  const group = /<div class="lang" id="language"[^>]*>([\s\S]*?)<\/div>/.exec(markup);
-  assert.ok(group, 'language switch is missing');
-  const buttons = [...group[1].matchAll(/<button type="button" data-lang="([^"]+)" lang="([^"]+)" aria-label="([^"]+)" aria-pressed="(?:true|false)">[^<]+<\/button>/g)];
-  assert.deepEqual(buttons.map((button) => button[1]).sort(), await localeNames());
-  for (const button of buttons) assert.equal(button[1], button[2]);
-  assert.deepEqual(Object.fromEntries(buttons.map((button) => [button[1], button[3]])), { en: 'English', 'zh-TW': '繁體中文', es: 'Español' });
+  const select = /<select class="lang" id="language"[^>]*>([\s\S]*?)<\/select>/.exec(markup);
+  assert.ok(select, 'language switch is missing');
+  const options = [...select[1].matchAll(/<option value="([^"]+)" lang="([^"]+)">([^<]+)<\/option>/g)];
+  assert.deepEqual(options.map((option) => option[1]).sort(), await localeNames());
+  for (const option of options) assert.equal(option[1], option[2]);
+  assert.deepEqual(Object.fromEntries(options.map((option) => [option[1], option[3]])), { en: 'English', 'zh-TW': '繁體中文', es: 'Español' });
 });

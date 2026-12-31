@@ -1,12 +1,12 @@
 {
   "app": {
-    "title": "osu! Render"
+    "title": "osu! Render",
+    "progress": "{progress}% osu! Render"
   },
   "nav": {
     "skip": "Saltar al contenido",
     "label": "Secciones",
     "render": "Renderizar",
-    "history": "Historial",
     "skins": "Skins",
     "diagnostics": "Diagnóstico"
   },
@@ -55,18 +55,14 @@
     "title": "Actualización"
   },
   "upload": {
-    "limits": "Un archivo .osr, máx. 5 MiB, solo osu!standard",
     "token": "Este servidor pide un token",
     "tokenLabel": "Token del servicio",
-    "choose": "Elegir archivo",
     "tokenSave": "Continuar",
     "tokenChange": "Cambiar token"
   },
   "quick": {
     "more": "Todos los ajustes",
     "skipIntro": "Saltar intro",
-    "on": "Activado",
-    "off": "Desactivado",
     "speed": "Velocidad",
     "speedFast": "Máxima",
     "speedBalanced": "Equilibrada",
@@ -87,29 +83,25 @@
     "name": "Nombre para los ajustes actuales"
   },
   "job": {
-    "steps": {
-      "uploaded": "Subido",
-      "resolving": "Beatmap encontrado",
-      "downloading": "Beatmap descargado",
-      "queued": "En cola",
-      "rendering": "Renderizando",
-      "completed": "Listo"
-    },
     "progress": "Progreso del render",
     "download": "Descargar MP4",
     "retry": "Reintentar",
     "cancel": "Cancelar",
-    "another": "Renderizar otra",
-    "untitled": "Tu replay",
     "notFound": "No se encontró el render",
-    "cancelled": "Este render fue cancelado.",
     "uploadFailed": "No se pudo subir. Revisa tu conexión e inténtalo de nuevo.",
-    "stages": "Etapas",
     "activeLede": "Puedes cerrar esta pestaña; el trabajo sigue en el servidor.",
     "expired": "El video se borró",
     "timeLeft": "quedan {time}",
     "offline": "Sin conexión con el servidor, reintentando",
-    "unreachable": "No se pudo contactar con el servidor. Revisa tu conexión e inténtalo de nuevo."
+    "unreachable": "No se pudo contactar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+    "first": "Renderizar primero",
+    "again": "Renderizar otra vez",
+    "againHint": "Usa los ajustes de esta página",
+    "remove": "Quitar",
+    "details": "Detalles",
+    "deleteFiles": "Borrar video",
+    "confirmDelete": "¿Borrar el video, el replay y el registro de este render? No se puede deshacer.",
+    "failed": "No ha funcionado. Inténtalo de nuevo."
   },
   "status": {
     "uploaded": "Subido",
@@ -127,7 +119,7 @@
     "INVALID_REPLAY": "Este archivo no es un replay .osr válido.",
     "UNSUPPORTED_MODE": "Solo se admiten replays de osu!standard.",
     "REPLAY_TOO_LARGE": "El replay supera el límite de 5 MiB.",
-    "TOO_MANY_REQUESTS": "Demasiadas subidas. Espera a que terminen tus renders actuales e inténtalo de nuevo.",
+    "TOO_MANY_REQUESTS": "Demasiadas subidas a la vez. Espera un minuto e inténtalo de nuevo.",
     "QUEUE_FULL": "La cola de render está llena. Inténtalo más tarde.",
     "RENDERER_UNAVAILABLE": "El renderizador no está listo en el servidor. Inténtalo más tarde o revisa el reporte de diagnóstico.",
     "STORAGE_LOW": "El servidor tiene poco espacio en disco. Inténtalo más tarde.",
@@ -147,10 +139,11 @@
     "SKIN_INVALID": "Ese archivo no es un skin de osu! válido. Sube un .osk exportado desde osu! o descargado.",
     "SKIN_TOO_LARGE": "Ese skin pesa más de lo que permite este servidor.",
     "RENDER_EXPIRED": "Este video se eliminó, ya sea porque venció o porque se borraron sus archivos.",
-    "RENDER_ACTIVE": "Este render todavía está en curso. Cancélalo antes de borrar sus archivos.",
+    "RENDER_ACTIVE": "Este render todavía está en curso.",
     "UPDATE_NOT_PORTABLE": "Las actualizaciones desde la app solo funcionan en el zip portable de Windows iniciado con start.bat. Si instalaste desde el código fuente, actualiza con git pull.",
     "UPDATE_BUSY": "Todavía hay un render en curso o ya se está actualizando. Inténtalo de nuevo cuando termine.",
-    "UPDATE_FAILED": "No se pudo descargar o verificar la actualización. No se cambió nada. Inténtalo más tarde."
+    "UPDATE_FAILED": "No se pudo descargar o verificar la actualización. No se cambió nada. Inténtalo más tarde.",
+    "REPLAY_GONE": "El replay de este render se borró. Añade el archivo otra vez."
   },
   "settings": {
     "title": "Todos los ajustes",
@@ -222,26 +215,19 @@
       "none": "No hay plugins instalados en este servidor. El dueño del servidor los instala con npm run plugin.",
       "enable": "Usar en este render",
       "unavailable": "No disponible en este servidor: {reason}"
-    }
-  },
-  "history": {
-    "title": "Historial",
-    "hint": "Tus últimos 20 renders. Los archivos se borran automáticamente después de un tiempo.",
-    "refresh": "Actualizar",
-    "empty": "Todavía no hay renders",
-    "emptyAction": "Renderizar un replay",
-    "failed": "No se pudo cargar el historial.",
-    "unknownMap": "Mapa desconocido",
-    "deleted": "Archivos borrados",
-    "preview": "Reproducir",
-    "download": "Descargar",
-    "deleteFiles": "Borrar archivos",
-    "confirmDelete": "¿Borrar el video, el replay y el log de este render? No se puede deshacer.",
-    "follow": "Ver progreso"
+    },
+    "open": "Ajustes",
+    "next": "Próximos replays",
+    "waiting": "{count} en espera",
+    "target": "Cambiar los ajustes de",
+    "one": "Solo este",
+    "all": "Los {count}",
+    "started": "Ya ha empezado, así que sus ajustes no cambian.",
+    "notChanged": "No se pudieron cambiar los ajustes de los renders en espera. Inténtalo de nuevo."
   },
   "skins": {
     "uploading": "Subiendo e instalando el skin…",
-    "installed": "\"{name}\" instalado. Se usará en tu próximo render.",
+    "installed": "\"{name}\" instalado.",
     "failed": "No se pudo subir el skin. Revisa tu conexión e inténtalo de nuevo.",
     "upload": "Subir .osk",
     "play": "Haz clic en los círculos para jugar. También con Z y X.",
@@ -253,7 +239,10 @@
       "numbers": "Números",
       "results": "Resultados",
       "combo": "Combo"
-    }
+    },
+    "list": "Skins instalados",
+    "use": "Usar este skin",
+    "used": "En uso"
   },
   "diagnostics": {
     "title": "Diagnóstico",
@@ -298,9 +287,9 @@
     "never": "Nunca incluye tokens, secretos, direcciones IP ni nombres de jugadores."
   },
   "render": {
-    "title": "Suelta tu replay aquí",
-    "titleTouch": "Elige un replay",
-    "release": "Suéltalo para renderizar"
+    "title": "Suelta aquí tus replays",
+    "titleTouch": "Elige replays para renderizar",
+    "release": "Suelta para añadirlos"
   },
   "player": {
     "play": "Reproducir",
@@ -315,18 +304,43 @@
   "units": {
     "hours": "{h} h {m} min",
     "minutes": "{m} min {s} s",
-    "seconds": "{s} s"
+    "seconds": "{s} s",
+    "wholeMinutes": "{m} min"
   },
   "facts": {
     "mapper": "Mapper",
     "player": "Jugador",
     "mods": "Mods",
-    "difficulty": "Dificultad",
     "length": "Duración",
     "speed": "Velocidad de render",
     "averageSpeed": "Velocidad media",
     "renderTime": "Tiempo de render",
     "size": "Tamaño",
-    "keptUntil": "Se guarda hasta"
+    "keptUntil": "Se guarda hasta",
+    "score": "Puntuación",
+    "accuracy": "Precisión",
+    "combo": "Combo máximo"
+  },
+  "queue": {
+    "label": "Cola",
+    "add": "Añadir replays",
+    "choose": "Elegir replays",
+    "running": "Renderizando",
+    "waiting": "En espera",
+    "waitingTime": "En espera, unos {time}",
+    "cancelAll": "Cancelar todo",
+    "unfinished": "Sin terminar",
+    "retryAll": "Reintentar todo",
+    "clear": "Quitar",
+    "done": "Terminados",
+    "downloadAll": "Descargar {count}",
+    "earlier": "Video borrado",
+    "more": "Mostrar más",
+    "cancelOne": "Cancelar {name}",
+    "retryOne": "Renderizar {name} otra vez",
+    "downloadOne": "Descargar {name}",
+    "place": "{name} está en el puesto {position}",
+    "failed": "No se pudo cargar la cola.",
+    "unknownMap": "Mapa desconocido"
   }
 }
