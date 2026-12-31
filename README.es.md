@@ -64,7 +64,8 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 - Skins personalizados: sube un `.osk` en la pestaña **Skins** (o cópialo a `data/skins`) y elígelo en cada render. La pestaña
   muestra sus círculos, slider, cursor, números y resultados, y deja jugar un patrón corto con sus propios sonidos.
 - Detección automática del codificador por GPU con una prueba real de un fotograma; si falla, usa x264.
-- Cola FIFO persistente (SQLite), un render a la vez, recuperación tras un cierre inesperado o reinicio.
+- Cola para muchos replays a la vez (SQLite): cambia el orden, ajusta los que aún esperan y repite los fallidos sin volver
+  a subirlos. Un render a la vez, o más con `PARALLEL_RENDERS`; se recupera tras un cierre inesperado o reinicio.
 - Protección de disco: rechaza renders si queda poco espacio; videos y replays caducan a las 24 horas
   (`VIDEO_RETENTION_HOURS`) y los mapas
   en caché se borran empezando por los menos usados.
@@ -396,7 +397,7 @@ dos GPUs y `danser.log`).
 Sí. En `.env` define `HOST=0.0.0.0` y un `AUTH_TOKEN` largo y aleatorio, y reinicia. Cuando Windows pregunte,
 permite que Node.js use redes **privadas** en el Firewall (o agrega una regla de entrada para el puerto TCP 3030).
 Tus amigos abren `http://<IP-de-tu-PC-en-la-red-local>:3030/` y escriben el token cuando la página lo pide
-(después se cambia en **Diagnóstico**). Los renders van de uno en uno y cada cliente puede tener como máximo 3 trabajos sin terminar. No lo
+(después se cambia en **Diagnóstico**). Por defecto los renders van de uno en uno y cada cliente puede tener como máximo 100 trabajos sin terminar. No lo
 expongas a internet sin HTTPS, ver [Notas de seguridad](#notas-de-seguridad).
 
 ## Instalar desde el código fuente
@@ -573,7 +574,8 @@ editar.
 | `BEATMAP_MIRRORS_ONLY` | (vacío) | `true` = usar solo `BEATMAP_MIRRORS`, sin los mirrors integrados. |
 | `MIRROR_PROXY` | (vacío) | Proxy `http://host:puerto` opcional que se usa solo para descargar beatmaps de los mirrors (la API de osu!, la búsqueda de actualizaciones y los webhooks van directo). Sirve cuando tu proveedor tiene una ruta congestionada hacia un mirror. `scripts/mirror-proxy.mjs` es un proxy CONNECT sin dependencias que solo deja pasar una lista de hosts de mirrors en el puerto 443; ejecútalo en una máquina con buena ruta y en una dirección privada (por ejemplo una IP de Tailscale): `MIRROR_PROXY_LISTEN=100.x.y.z:8319 node scripts/mirror-proxy.mjs`. Las conexiones a mirrors también tienen un límite de conexión de 30 s (`mirrors.connectTimeoutMs`) y hasta 3 intentos ante errores de conexión (`mirrors.attempts`). |
 | `AUTH_TOKEN` | vacío | Si se define, cada petición a `/api/*` necesita `Authorization: Bearer <token>`. |
-| `MAX_QUEUE` | `20` | Máximo de trabajos sin terminar. |
+| `MAX_QUEUE` | `100` | Máximo de trabajos sin terminar. |
+| `PARALLEL_RENDERS` | `1` | Cuántos renders corren a la vez (1 a 4). Con dos, cada uno tarda casi el doble; el lote completo solo gana entre un 5 y un 15 % en una Intel Iris Xe. Prueba 2 con una GPU potente. |
 | `REPORT_WEBHOOK_URL` | vacío | Webhook de Discord (`https://discord.com/api/webhooks/<id>/<token>`, también `discordapp.com`, `ptb.` y `canary.`) que recibe un reporte de diagnóstico anonimizado después de cada render terminado y desde el botón **Enviar al desarrollador**. Otras URLs se rechazan con un aviso al arrancar. Es un secreto: nunca se escribe en logs ni reportes. Ver [Reportar resultados](#reportar-resultados-para-testers). |
 
 **Configuración base de danser.** El servicio copia `DANSER_BASE_SETTINGS`, sobrescribe lo necesario (carpetas,
@@ -626,16 +628,20 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | `GET /api/renders/:id` | Estado del trabajo, progreso, posición en la cola, mapa (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), formato de salida, `startedAt`, `renderMs` y error. Durante el render, `speed` (un número como `1.42`) y `eta` (texto tal como lo imprime danser); al terminar, `avgSpeed` (velocidad media del render, por ejemplo `1.82`) y `previewUrl` (un enlace firmado al video, ver abajo). |
 | `GET /api/renders/:id/video` | El MP4 terminado, con el nombre `Artist - Title [Version].mp4`. Soporta HTTP `Range`. También acepta el `previewUrl` firmado (`?exp=<segundos unix>&sig=<hex>`) en lugar del header Bearer, para que un elemento `<video>` pueda reproducirlo. Los enlaces firmados caducan tras `preview.ttlSeconds` (1 hora por defecto) y dejan de funcionar cuando el servicio se reinicia (la clave es aleatoria en cada arranque); un enlace inválido o caducado devuelve `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancela un trabajo. |
+| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: otros ajustes para tu propio render mientras espera. Error `RENDER_ACTIVE` (409) si ya empezó. |
+| `POST /api/renders/:id/again` | Renderiza otra vez el mismo replay como trabajo nuevo: `{ "id", "status" }`. El JSON `{ "options": { … } }` es opcional; sin él se usan los ajustes anteriores. Un trabajo fallido o cancelado deja su sitio en la lista al nuevo. Error `REPLAY_GONE` (410) si el replay se borró. |
+| `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: el orden de tus propios renders en espera. |
 | `GET /api/renders/:id/scene` | Los datos con los que la página dibuja un render: objetos, colores de combo y si hay fondo, `play` (puntuación, precisión, combo máximo y cursor del replay, o `null` si el replay ya no está) y `timeline` (dónde empieza el video en la canción). Error `SCENE_UNAVAILABLE` (404) si el servidor ya no tiene el mapa. |
 | `GET /api/renders/:id/background` | La imagen de fondo de ese mapa, o `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders/:id/thumb` | Una imagen pequeña del fondo de ese mapa, o su portada, o `NOT_FOUND` (404). |
 | `GET /api/renders/:id/cover/:size` | La portada del beatmapset en osu!, guardada en el servidor tras la primera petición. `:size` es `band` (ancha) o `page` (grande). `NOT_FOUND` (404) si no hay o si `covers.enabled` está desactivado. |
-| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Tus renders recientes (solo de la misma dirección de cliente, 20 por defecto, máximo 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
+| `GET /api/renders?limit=N` | Tus renders (solo de la misma dirección de cliente, primero los que no han terminado, 20 por defecto, máximo 200): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `estimateMs` es lo que tardará el render según los anteriores con la misma resolución y velocidad, o `null`. |
 | `DELETE /api/renders/:id/files` | Borra ya el video, el replay y el log de tu propio render terminado; la entrada del historial se queda. Error `RENDER_ACTIVE` (409) si todavía está en curso. Un video borrado devuelve `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Skins instalados: `{ "skins": [{ "name" }] }`, con el `default` integrado primero. |
 | `GET /api/skins/:name` | Cómo se ve un skin instalado: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` da cada imagen que trae el skin y su densidad (1, o 2 para `@2x`), y `sounds` los sonidos que trae. |
 | `GET /api/skins/:name/:element` | Una de esas imágenes, por ejemplo `hitcircle`. |
 | `GET /api/skins/:name/sounds/:sound` | Uno de esos sonidos: `hit`, `finish` o `break`. |
-| `POST /api/skins` | `POST /api/skins` | Subida multipart: `skin` (un `.osk`). Lo instala y devuelve `{ "name" }`, o el error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
+| `POST /api/skins` | Subida multipart: `skin` (un `.osk`). Lo instala y devuelve `{ "name" }`, o el error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/diagnostics` | Reporte de diagnóstico (el mismo JSON que `npm run doctor`). |
 | `GET /api/update` | Estado de actualización: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, más `error` si falló la última consulta a GitHub. `notes` son hasta 12 líneas de texto de las secciones New, Fixes y Speed de las notas de la última release. Consulta GitHub como mucho cada `update.checkIntervalMs`. |
 | `POST /api/update/apply` | Solo el zip portable iniciado con `start.bat`: descarga, verifica y prepara la versión más nueva, responde `{ "applying": true, "version" }` y luego reinicia con `start.bat` para instalarla. Errores: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, hay un render sin terminar o ya se está actualizando), `UPDATE_FAILED` (502, no se cambió nada). |
@@ -650,7 +656,7 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 
 Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` → `rendering` → `finalizing` →
 `completed`, o `failed` / `cancelled`. Límites: solo replays de osu!standard, mapas de hasta 15 minutos,
-30 minutos por render, 5 subidas por minuto y 3 trabajos sin terminar por cliente.
+30 minutos por render, 120 subidas por minuto y 100 trabajos sin terminar por cliente (`queue` en `config/defaults.json`).
 
 ## Notas de seguridad
 

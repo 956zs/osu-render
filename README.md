@@ -61,7 +61,8 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 - Custom skins: upload an `.osk` on the **Skins** tab (or drop it into `data/skins`) and pick it per render. The tab shows
   the skin's circles, slider, cursor, digits and hit results, and lets you play a short pattern with its own sounds.
 - GPU encoder auto-detection with a real one-frame self-test, x264 fallback.
-- Persistent FIFO queue (SQLite), one render at a time, recovery after a crash or restart.
+- Queue for many replays at once (SQLite): reorder it, change the settings of what still waits, start failed renders
+  again without another upload. One render at a time, or more with `PARALLEL_RENDERS`; it survives a crash or restart.
 - Disk guard: renders are refused when free space is low; old videos and replays expire after 24 hours
   (`VIDEO_RETENTION_HOURS`) and cached beatmaps are evicted least-recently-used first.
 - Render history per client, with preview, download and delete buttons.
@@ -551,7 +552,8 @@ relative to that folder. Empty values count as unset. Restart the service after 
 | `BEATMAP_MIRRORS_ONLY` | (empty) | `true` = use only `BEATMAP_MIRRORS`, without the built-in fallbacks. |
 | `MIRROR_PROXY` | (empty) | Optional `http://host:port` proxy used only for beatmap mirror downloads (osu! API, update checks and webhooks stay direct). Useful when your ISP has a congested route to a mirror. `scripts/mirror-proxy.mjs` is a zero-dependency CONNECT proxy that only tunnels to an allowlist of mirror hosts on port 443; run it on a machine with a good route and bind it to a private address (for example a Tailscale IP): `MIRROR_PROXY_LISTEN=100.x.y.z:8319 node scripts/mirror-proxy.mjs`. Mirror connections also get a 30 s connect limit (`mirrors.connectTimeoutMs`) and up to 3 attempts on connection errors (`mirrors.attempts`). |
 | `AUTH_TOKEN` | empty | If set, every `/api/*` request needs `Authorization: Bearer <token>`. |
-| `MAX_QUEUE` | `20` | Maximum number of unfinished jobs. |
+| `MAX_QUEUE` | `100` | Maximum number of unfinished jobs. |
+| `PARALLEL_RENDERS` | `1` | How many renders run at the same time (1 to 4). Two at once make each one take almost twice as long; the whole batch gets 5 to 15 % faster on an Intel Iris Xe. Try 2 on a strong GPU. |
 | `REPORT_WEBHOOK_URL` | empty | Discord webhook (`https://discord.com/api/webhooks/<id>/<token>`, also `discordapp.com`, `ptb.` and `canary.`) that receives a redacted diagnostics report after every finished render and from the **Send to developer** button. Other URLs are rejected with a startup warning. A secret: never logged or put in reports. See [Reporting results](#reporting-results-for-testers). |
 
 **danser base settings.** The service copies `DANSER_BASE_SETTINGS`, overrides what it must (folders, 60 FPS,
@@ -602,16 +604,20 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `GET /api/renders/:id` | Job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
 | `GET /api/renders/:id/video` | The finished MP4, named `Artist - Title [Version].mp4`. Supports HTTP `Range`. Also accepts the signed `previewUrl` (`?exp=<unix seconds>&sig=<hex>`) instead of the Bearer header, so a `<video>` element can play it. Signed links expire after `preview.ttlSeconds` (default 1 hour) and stop working when the service restarts (the key is random per process); an invalid or expired link returns `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancel a job. |
+| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits. Error `RENDER_ACTIVE` (409) once it has started. |
+| `POST /api/renders/:id/again` | Renders the same replay once more, as a new job: `{ "id", "status" }`. JSON `{ "options": { … } }` is optional; without it the earlier settings are used. A failed or cancelled job leaves your list for the new one. Error `REPLAY_GONE` (410) when the replay was deleted. |
+| `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: the order of your own waiting renders. |
 | `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
 | `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |
+| `GET /api/renders/:id/thumb` | A small picture of that beatmap's background, or its cover, or `NOT_FOUND` (404). |
 | `GET /api/renders/:id/cover/:size` | The beatmapset's cover from osu!, kept on the server after the first request. `:size` is `band` (wide) or `page` (large). `NOT_FOUND` (404) when there is none or `covers.enabled` is off. |
-| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | Your recent renders (same client address only, default 20, max 100): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`. |
+| `GET /api/renders?limit=N` | Your renders (same client address only, unfinished ones first, default 20, max 200): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `estimateMs` is how long the render will take, from earlier ones with the same resolution and speed, or `null`. |
 | `DELETE /api/renders/:id/files` | Deletes the video, replay and log of your own finished render now; the history entry stays. Error `RENDER_ACTIVE` (409) while it is still running. A deleted video returns `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Installed skins: `{ "skins": [{ "name" }] }`, built-in `default` first. |
 | `GET /api/skins/:name` | What an installed skin looks like: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` maps each picture the skin brings to its density (1, or 2 for `@2x`), `sounds` lists the sounds it brings. |
 | `GET /api/skins/:name/:element` | One of those pictures, for example `hitcircle`. |
 | `GET /api/skins/:name/sounds/:sound` | One of those sounds: `hit`, `finish` or `break`. |
-| `POST /api/skins` | `POST /api/skins` | Multipart upload: `skin` (an `.osk`). Installs it and returns `{ "name" }`, or error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
+| `POST /api/skins` | Multipart upload: `skin` (an `.osk`). Installs it and returns `{ "name" }`, or error `SKIN_INVALID` (422) / `SKIN_TOO_LARGE` (413). |
 | `GET /api/update` | Update status: `{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`, plus `error` when the last GitHub check failed. `notes` is up to 12 plain-text lines from the New, Fixes and Speed sections of the latest release notes. GitHub is asked at most every `update.checkIntervalMs`. |
 | `POST /api/update/apply` | Portable zip started by `start.bat` only: downloads, verifies and stages the newest release, answers `{ "applying": true, "version" }`, then restarts through `start.bat` to install it. Errors: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, a render is unfinished or an update is running), `UPDATE_FAILED` (502, nothing was changed). |
 | `GET /api/diagnostics` | Diagnostics report (same JSON as `npm run doctor`). |
@@ -626,7 +632,7 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 
 Job statuses: `uploaded` → `resolving` → `downloading` → `queued` → `rendering` → `finalizing` →
 `completed`, or `failed` / `cancelled`. Limits: osu!standard replays only, beatmaps up to 15 minutes, 30 minutes
-per render, 5 uploads per minute and 3 unfinished jobs per client.
+per render, 120 uploads per minute and 100 unfinished jobs per client (`queue` in `config/defaults.json`).
 
 ## Security notes
 

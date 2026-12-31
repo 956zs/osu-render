@@ -58,7 +58,8 @@
 - 自訂皮膚：在「**Skin**」分頁上傳 `.osk`（或直接放進 `data/skins`），每次渲染都能選擇。分頁會畫出皮膚的 circle、
   slider、游標、數字與判定圖，還能用它自己的音效打一小段。
 - 自動偵測 GPU 編碼器，並實際編碼一個 frame 做自我測試；失敗時改用 x264。
-- SQLite 持久化 FIFO 佇列，一次只渲染一個任務，當機或重啟後可自動恢復。
+- 一次可以加入很多個 replay 的佇列（SQLite）：可以調整順序、修改等待中任務的設定，失敗的不用重新上傳就能再渲染。
+  預設一次渲染一個，用 `PARALLEL_RENDERS` 可以改成同時多個；當機或重啟後會自動恢復。
 - 磁碟保護：剩餘空間不足時拒絕新任務；影片與 replay 24 小時後過期（`VIDEO_RETENTION_HOURS`），快取圖譜依最久未使用（LRU）清除。
 - 每個用戶端都有渲染歷史紀錄，可預覽、下載或刪除檔案。
 - 下載前先用本機 osu!stable `Songs` 資料夾裡的圖譜，未上架的圖譜也能渲染。
@@ -331,7 +332,7 @@ AMD），都不行就用 CPU。「**診斷**」頁會顯示結果，也可以用
 **區網裡的朋友可以用嗎？**
 可以。在 `.env` 設定 `HOST=0.0.0.0` 與一組夠長的隨機 `AUTH_TOKEN`，然後重新啟動。Windows 防火牆詢問時，允許
 Node.js 在**私人**網路通訊（或新增 TCP 3030 連接埠的輸入規則）。朋友開啟 `http://<你電腦的區網 IP>:3030/`，
-在網頁要求時輸入 token（之後可以在「**診斷**」更換）。渲染一次只跑一個，每個用戶端最多 3 個未完成的任務。沒有 HTTPS 的話不要
+在網頁要求時輸入 token（之後可以在「**診斷**」更換）。預設一次只渲染一個，每個用戶端最多 100 個未完成的任務。沒有 HTTPS 的話不要
 直接開放到網際網路，見[安全性說明](#安全性說明)。
 
 ## 從原始碼安裝
@@ -496,7 +497,8 @@ journalctl --user -u osu-render.service -f
 | `BEATMAP_MIRRORS_ONLY` | （空白） | 設成 `true` 就只用 `BEATMAP_MIRRORS`，不接內建 mirror。 |
 | `MIRROR_PROXY` | （空白） | 選用的 `http://主機:port` 代理，只有圖譜 mirror 下載會走它（osu! API、更新檢查和 webhook 照常直連）。網路業者到某個 mirror 的國際線很塞時有用。`scripts/mirror-proxy.mjs` 是不需要任何套件的 CONNECT 代理，只放行允許清單裡的 mirror 主機的 443 埠；放在線路好的機器上，綁在私有位址（例如 Tailscale IP）：`MIRROR_PROXY_LISTEN=100.x.y.z:8319 node scripts/mirror-proxy.mjs`。mirror 連線另有 30 秒的連線上限（`mirrors.connectTimeoutMs`），連線類錯誤最多重試 3 次（`mirrors.attempts`）。 |
 | `AUTH_TOKEN` | 空 | 有設定時，每個 `/api/*` 請求都需要 `Authorization: Bearer <token>`。 |
-| `MAX_QUEUE` | `20` | 未完成任務的上限。 |
+| `MAX_QUEUE` | `100` | 未完成任務的上限。 |
+| `PARALLEL_RENDERS` | `1` | 同時渲染幾個（1 到 4）。同時兩個時，每一個都要花將近兩倍的時間；在 Intel Iris Xe 上整批只快 5 到 15 %。顯示卡夠強再試 2。 |
 | `REPORT_WEBHOOK_URL` | 空 | Discord webhook（`https://discord.com/api/webhooks/<id>/<token>`，也接受 `discordapp.com`、`ptb.` 與 `canary.`），每次渲染結束與按下「**傳送給開發者**」時會收到遮蔽過的診斷報告。其他網址會在啟動時警告並停用。屬於機密：不會寫進日誌或報告。見[回報測試結果](#回報測試結果給測試者)。 |
 
 **danser 基礎設定。** 服務會複製 `DANSER_BASE_SETTINGS`，覆寫必要的項目（資料夾、60 FPS、編碼器、輸出），再寫到
@@ -537,16 +539,20 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `GET /api/renders/:id` | 任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
 | `GET /api/renders/:id/video` | 完成的 MP4，檔名為 `Artist - Title [Version].mp4`，支援 HTTP `Range`。也接受簽章過的 `previewUrl`（`?exp=<unix 秒數>&sig=<hex>`）取代 Bearer header，讓 `<video>` 元素可以播放。簽章連結在 `preview.ttlSeconds`（預設 1 小時）後失效，服務重新啟動後也會失效（金鑰每次啟動隨機產生）；無效或過期的連結回傳 `UNAUTHORIZED`（403）。 |
 | `DELETE /api/renders/:id` | 取消任務。 |
+| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
+| `POST /api/renders/:id/again` | 用同一個 replay 再渲染一次，會是新的任務：`{ "id", "status" }`。可以附上 JSON `{ "options": { … } }`，沒有的話沿用原本的設定。失敗或取消的任務會從列表換成新的那個。replay 已刪除時回傳錯誤 `REPLAY_GONE`（410）。 |
+| `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`：你自己等待中渲染的順序。 |
 | `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
 | `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |
+| `GET /api/renders/:id/thumb` | 該圖譜背景的小圖，沒有就用封面，都沒有時回傳 `NOT_FOUND`（404）。 |
 | `GET /api/renders/:id/cover/:size` | osu! 上該 beatmapset 的封面，第一次取得後會留在伺服器上。`:size` 是 `band`（寬版）或 `page`（大圖）。沒有封面或 `covers.enabled` 關閉時回傳 `NOT_FOUND`（404）。 |
-| `GET /api/renders?limit=N` | `GET /api/renders?limit=N` | 你最近的渲染（只限同一個用戶端位址，預設 20、最多 100）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl" }] }`。 |
+| `GET /api/renders?limit=N` | 你的渲染（只限同一個用戶端位址，還沒結束的在最前面，預設 20、最多 200）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`。`estimateMs` 是依先前相同解析度與速度的渲染估計的時間，不知道時為 `null`。 |
 | `DELETE /api/renders/:id/files` | 立刻刪除你自己已結束渲染的影片、replay 與日誌，歷史紀錄會保留。還在執行時回傳錯誤 `RENDER_ACTIVE`（409）。已刪除的影片回傳 `RENDER_EXPIRED`（410）。 |
 | `GET /api/skins` | 已安裝的皮膚：`{ "skins": [{ "name" }] }`，內建的 `default` 排第一。 |
 | `GET /api/skins/:name` | 已安裝皮膚的樣子：`{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`；`elements` 列出皮膚自帶的圖片與密度（1，`@2x` 為 2），`sounds` 列出皮膚自帶的音效。 |
 | `GET /api/skins/:name/:element` | 其中一張圖片，例如 `hitcircle`。 |
 | `GET /api/skins/:name/sounds/:sound` | 其中一個音效：`hit`、`finish` 或 `break`。 |
-| `POST /api/skins` | `POST /api/skins` | multipart 上傳：`skin`（`.osk` 檔）。安裝後回傳 `{ "name" }`，或錯誤 `SKIN_INVALID`（422）／`SKIN_TOO_LARGE`（413）。 |
+| `POST /api/skins` | multipart 上傳：`skin`（`.osk` 檔）。安裝後回傳 `{ "name" }`，或錯誤 `SKIN_INVALID`（422）／`SKIN_TOO_LARGE`（413）。 |
 | `GET /api/diagnostics` | 診斷報告（與 `npm run doctor` 相同的 JSON）。 |
 | `GET /api/update` | 更新狀態：`{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`，上次查詢 GitHub 失敗時另有 `error`。`notes` 是最新 release notes 中 New、Fixes、Speed 段落的純文字項目（最多 12 條）。最多每 `update.checkIntervalMs` 查詢 GitHub 一次。 |
 | `POST /api/update/apply` | 僅限用 `start.bat` 啟動的可攜版 zip：下載、驗證並準備最新版本，回傳 `{ "applying": true, "version" }`，然後透過 `start.bat` 重新啟動來安裝。錯誤：`UPDATE_NOT_PORTABLE`（409）、`UPDATE_BUSY`（409，有未完成的算圖或正在更新）、`UPDATE_FAILED`（502，沒有改動任何檔案）。 |
@@ -560,8 +566,8 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 ```
 
 任務狀態：`uploaded` → `resolving` → `downloading` → `queued` → `rendering` → `finalizing` → `completed`，或
-`failed` / `cancelled`。限制：只支援 osu!standard replay、圖譜最長 15 分鐘、每次渲染最多 30 分鐘、每分鐘最多上傳
-5 次、每個用戶端最多 3 個未完成任務。
+`failed` / `cancelled`。限制：只支援 osu!standard replay、圖譜最長 15 分鐘、每次渲染最多 30 分鐘、每個用戶端
+每分鐘最多上傳 120 次、最多 100 個未完成任務（`config/defaults.json` 的 `queue`）。
 
 ## 安全性說明
 
