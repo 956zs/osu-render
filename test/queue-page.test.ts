@@ -13,6 +13,7 @@ interface QueuePage {
   etaSeconds(eta: unknown): number | null;
   secondsLeft(groups: Partial<Groups>, parallel?: number): number | null;
   moved(ids: string[], id: string, place: number): string[];
+  namesOfFile(fileName: unknown): { title: string | null; version: string | null };
   changesBetween(before: object | null, after: object): object;
   UploadLine: new (options: { send(file: { name: string }): Promise<object>; onChange(): void; onSent(id: string, entry: Entry, wanted: boolean): void; retryMs?: number }) => Line;
 }
@@ -128,6 +129,24 @@ test('a missing token stops the line until it goes on', async () => {
   assert.deepEqual(sent, ['a']);
   await line.next();
   await until(() => done.length === 2);
+});
+
+test('the song and the difficulty are read from the names osu! gives replays', () => {
+  const read = (name: unknown) => { const { title, version } = page.namesOfFile(name); return [title, version]; };
+  assert.deepEqual(read("n1cat playing 3R2 - Bunny Panic!!! (Kyubey) [Noz's Insane] (2025-08-31_16-48).osr"), ['Bunny Panic!!!', "Noz's Insane"]);
+  assert.deepEqual(read('n1cat playing Aziya - bbydoll (nightcore & cut ver.) (riot1133) [love me] (2026-01-28_15-47).osr'), ['bbydoll (nightcore & cut ver.)', 'love me']);
+  assert.deepEqual(read('n1cat playing  - Star (izzclay) [wow] (2026-11-01_12-32).osr'), ['Star', 'wow']);
+  assert.deepEqual(read('n1cat playing A - B - C (mapper (x)) [4K [hard]] (2026-11-01_12-32) (1).osr'), ['B - C', '4K [hard]']);
+  assert.deepEqual(read("n0c4t - Foxeru - A Fool Moon Ronaldo [Arsen's TUTU] (2026-04-24) Osu.osr"), ['A Fool Moon Ronaldo', "Arsen's TUTU"]);
+  assert.deepEqual(read('n0c4t - Altermis & takehirotei - Christmas Slop [Insane] (2026-04-26) Osu-1.osr'), ['Christmas Slop', 'Insane']);
+  assert.deepEqual(read('replay-osu_4412.OSR'), ['replay-osu_4412', null]);
+  for (const none of [undefined, null, '', '.osr']) assert.deepEqual(read(none), [null, null]);
+});
+
+test('a long made-up file name is read at once', () => {
+  const start = performance.now();
+  for (const name of [`a playing b - ${'('.repeat(4000)}`, `a playing b - c ${'()'.repeat(4000)}`, `a - b - ${'- ['.repeat(4000)}`, `a playing ${' - '.repeat(4000)}`]) page.namesOfFile(name);
+  assert.ok(performance.now() - start < 500);
 });
 
 test('a file removed while it is sent says so, a refused one is never sent', async () => {

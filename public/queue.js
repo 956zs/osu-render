@@ -45,6 +45,35 @@ export function secondsLeft({ running, waiting }, parallel = 1) {
   return (ahead + known.length * average / 1000 + (waiting.length - known.length) * average / 1000) / Math.max(1, parallel);
 }
 
+/**
+ * Song and difficulty from the name osu! gives an exported replay; any other name is shown as it is.
+ * lazer: "player playing artist - title (mapper) [difficulty] (day_time)", stable: "player - artist - title [difficulty] (day) Osu".
+ */
+export function namesOfFile(fileName) {
+  const name = String(fileName ?? '').replace(/\.osr$/i, '');
+  const lazer = cut(name, ' playing ');
+  const play = lazer ? cut(lazer[1].replace(/(?: \([\d_-]+\)){1,2}$/, ''), ') [') : null;
+  const stable = cut(name.replace(/ \(\d{4}-\d\d-\d\d\) \S+$/, ''), ' [');
+  const song = play ? withoutMapper(play[0]) : cut(stable?.[0] ?? '', ' - ')?.[1];
+  const title = cut(song ?? '', ' - ')?.[1];
+  const version = (play ?? stable)?.[1];
+  return title && version?.endsWith(']') ? { title, version: version.slice(0, -1) } : { title: name || null, version: null };
+}
+function cut(text, at) {
+  const place = text.indexOf(at);
+  return place < 0 ? null : [text.slice(0, place), text.slice(place + at.length)];
+}
+/** "title (mapper" without its open bracket and what is in it; the mapper may have brackets too. */
+function withoutMapper(text) {
+  let open = 1;
+  for (let place = text.length - 1; place >= 0; place -= 1) {
+    if (text[place] === ')') open += 1;
+    if (text[place] === '(') open -= 1;
+    if (!open) return text.slice(0, place).trimEnd();
+  }
+  return text;
+}
+
 /** `ids` with one of them at another place. A place outside of the list means its end. */
 export function moved(ids, id, place) {
   if (!ids.includes(id)) return ids;
