@@ -127,6 +127,39 @@ test('resolver installs the set from the first mirror that has the replay versio
   });
 });
 
+test('replays of the same set share one download, and each gets the names of its own difficulty', async () => {
+  await withTemp(async (root) => {
+    const data = path.join(root, 'data');
+    const paths = { root, data, db: path.join(data, 'render.db'), temp: path.join(data, 'temp'), songs: path.join(data, 'songs') } as Paths;
+    for (const directory of [data, paths.temp, paths.songs]) await mkdir(directory, { recursive: true });
+    const osu = (title: string): string => `osu file format v14\n[Metadata]\nTitle:${title}\nArtist:Someone\nVersion:${title}\n`;
+    const sum = (text: string): string => createHash('md5').update(text).digest('hex');
+    const songs = ['One', 'Two', 'Three'];
+    const zip = storeZip(songs.map((title) => ({ name: `${title}.osu`, data: osu(title) })));
+    let downloads = 0;
+    const mirror: BeatmapMirror = {
+      name: 'slow', async downloadBeatmapset(_id: number, destination: string) {
+        downloads += 1;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        await writeFile(destination, zip);
+      },
+    };
+    const api = {
+      lookupBeatmap: async (checksum: string) => ({ id: 5, beatmapsetId: 6, checksum, title: 'Song Pack', artist: 'Various Artists', version: 'v', totalLength: 120 }),
+    } as unknown as OsuApiClient;
+    const database = new RenderDatabase(paths.db);
+    try {
+      const resolver = new BeatmapResolver(paths, database, api, new MirrorChain([mirror]), LIMITS);
+      const maps = await Promise.all(songs.map((title) => resolver.resolve(sum(osu(title)), () => undefined)));
+      assert.equal(downloads, 1);
+      assert.deepEqual(maps.map((map) => [map.metadata.title, map.metadata.artist, path.basename(map.osuFile ?? '')]),
+        songs.map((title) => [title, 'Someone', `${title}.osu`]));
+      const again = await resolver.resolve(sum(osu('Two')), () => undefined);
+      assert.deepEqual([again.metadata.title, downloads], ['Two', 1]);
+    } finally { database.close(); }
+  });
+});
+
 function fetchFailed(code: string): Error {
   return new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) });
 }

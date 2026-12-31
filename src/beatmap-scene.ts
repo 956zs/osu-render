@@ -19,6 +19,7 @@ const CONTROL_POINTS_MAX = 2000;
 const TICKS_MAX = 32;
 const SLIDES_MAX = 100;
 const DEFAULT_BEAT_MS = 1000;
+const NAME_MAX = 200;
 
 export type SceneKind = 'circle' | 'slider' | 'spinner';
 
@@ -100,6 +101,13 @@ export function parseBeatmapScene(text: string, mods: string, maxObjects: number
     colors: readColors(sections.Colours ?? sections.Colors ?? []),
     objects, truncated: objects.length >= maxObjects && lines.length > maxObjects,
   };
+}
+
+/** What the map calls itself. In a pack every difficulty is a song of its own, and osu!'s API only knows the pack. */
+export function songNames(text: string): { title?: string; artist?: string } {
+  const pairs = readPairs(readSections(text).Metadata);
+  const [title, artist] = ['Title', 'Artist'].map((key) => pairs.get(key)?.slice(0, NAME_MAX));
+  return { ...(title ? { title } : {}), ...(artist ? { artist } : {}) };
 }
 
 /** File name of the background picture as the map writes it, or null. */

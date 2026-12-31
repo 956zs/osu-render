@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { access, readdir, rm } from 'node:fs/promises';
+import { access, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from './errors.js';
+import { songNames } from './beatmap-scene.js';
 import { directorySize, extractOsz, installExtracted, md5File } from './archive.js';
 import type { RenderDatabase } from './database.js';
 import type { MirrorChain } from './mirrors.js';
@@ -23,13 +24,19 @@ export interface LocalBeatmapSource {
   lookup(md5: string): Promise<LocalBeatmap | null>;
 }
 
-interface ResolvedBeatmap {
+interface FoundBeatmap {
   metadata: BeatmapMetadata;
   cache: BeatmapRow;
 }
 
+export interface ResolvedBeatmap extends FoundBeatmap {
+  /** The .osu file the replay was played on. */
+  osuFile: string | null;
+}
+
 export class BeatmapResolver {
-  private readonly downloads = new Map<string, Promise<string>>();
+  /** The last lookup of each set: a second replay of the same set waits and then finds it on the disk. */
+  private readonly sets = new Map<number, Promise<unknown>>();
 
   constructor(
     private readonly paths: Paths,
@@ -41,6 +48,13 @@ export class BeatmapResolver {
   ) {}
 
   async resolve(checksum: string, onDownloading: () => void): Promise<ResolvedBeatmap> {
+    const { metadata, cache } = await this.find(checksum, onDownloading);
+    const osuFile = await findMatchingOsu(cache.map_path, checksum).catch(() => null);
+    const names = osuFile ? songNames(await readFile(osuFile, 'utf8').catch(() => '')) : {};
+    return { metadata: { ...metadata, ...names }, cache, osuFile };
+  }
+
+  private async find(checksum: string, onDownloading: () => void): Promise<FoundBeatmap> {
     const cached = await this.findCached(checksum);
     if (cached) return {
       metadata: {
@@ -56,19 +70,19 @@ export class BeatmapResolver {
     if ((metadata.totalLength ?? 0) > MAX_BEATMAP_SECONDS) {
       throw new AppError('RENDER_FAILED', 'Beatmap duration exceeds the 15 minute limit.', 422);
     }
-    const cachedSet = this.database.findBeatmapset(metadata.beatmapsetId);
-    if (cachedSet && await exists(cachedSet.map_path) && await findMatchingOsu(cachedSet.map_path, checksum)) {
-      const cache = await this.saveCacheRecord(metadata, checksum, cachedSet.map_path);
-      return { metadata, cache };
-    }
-    onDownloading();
-    const mapPath = await this.withDownloadLock(metadata, checksum);
-    const cache = await this.saveCacheRecord(metadata, checksum, mapPath);
-    return { metadata, cache };
+    return this.oneAtATime(metadata.beatmapsetId, async () => {
+      const cachedSet = this.database.findBeatmapset(metadata.beatmapsetId);
+      if (cachedSet && await exists(cachedSet.map_path) && await findMatchingOsu(cachedSet.map_path, checksum)) {
+        return { metadata, cache: await this.saveCacheRecord(metadata, checksum, cachedSet.map_path) };
+      }
+      onDownloading();
+      const mapPath = await this.downloadAndInstall(metadata, checksum);
+      return { metadata, cache: await this.saveCacheRecord(metadata, checksum, mapPath) };
+    });
   }
 
   /** Copies the set from a local osu!stable Songs folder; any failure falls back to the API and mirrors. */
-  private async resolveLocal(checksum: string): Promise<ResolvedBeatmap | null> {
+  private async resolveLocal(checksum: string): Promise<FoundBeatmap | null> {
     const local = await this.localSongs?.lookup(checksum).catch(() => null);
     if (!local) return null;
     const metadata: BeatmapMetadata = {
@@ -124,15 +138,11 @@ export class BeatmapResolver {
     return undefined;
   }
 
-  /** One download per set and map version; jobs for another difficulty of the same set may need a newer mirror. */
-  private async withDownloadLock(metadata: BeatmapMetadata, checksum: string): Promise<string> {
-    const key = `${metadata.beatmapsetId}:${checksum}`;
-    const current = this.downloads.get(key);
-    if (current) return current;
-    const pending = this.downloadAndInstall(metadata, checksum)
-      .finally(() => this.downloads.delete(key));
-    this.downloads.set(key, pending);
-    return pending;
+  /** Difficulties of one set are looked up in turn; another version of the set may still need a download of its own. */
+  private async oneAtATime<T>(beatmapsetId: number, run: () => Promise<T>): Promise<T> {
+    const mine = (this.sets.get(beatmapsetId) ?? Promise.resolve()).then(run, run);
+    this.sets.set(beatmapsetId, mine);
+    try { return await mine; } finally { if (this.sets.get(beatmapsetId) === mine) this.sets.delete(beatmapsetId); }
   }
 
   private async downloadAndInstall(metadata: BeatmapMetadata, checksum: string): Promise<string> {

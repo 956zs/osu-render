@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backgroundName, circleRadius, hexColor, parseBeatmapScene, readColors, readPairs, readSections } from '../src/beatmap-scene.js';
+import { backgroundName, circleRadius, hexColor, parseBeatmapScene, readColors, readPairs, readSections, songNames } from '../src/beatmap-scene.js';
 
 const MAX = 1000;
 
@@ -102,4 +102,11 @@ test('reads colours and pairs', () => {
   assert.equal(hexColor([0, 127.6, -5]), '#008000');
   assert.deepEqual([...readPairs(['A : b:c', ':x', 'none', 'D:'])], [['A', 'b:c'], ['D', '']]);
   assert.equal(readPairs().size, 0);
+});
+
+test('a map says its own song names; missing ones are left to osu!', () => {
+  assert.deepEqual(songNames('[Metadata]\nTitle: In your head \nTitleUnicode:x\nArtist:4get\n'), { title: 'In your head', artist: '4get' });
+  assert.deepEqual(songNames('[Metadata]\nTitle:\n'), {});
+  assert.deepEqual(songNames(''), {});
+  assert.equal(songNames(`[Metadata]\nTitle:${'x'.repeat(5000)}`).title!.length < 5000, true);
 });
