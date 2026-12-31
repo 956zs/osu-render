@@ -125,7 +125,8 @@ details.group { display: block; }
 .words b, .line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .words b { font-weight: 600; }
 .line { font-size: 14px; color: var(--color-second); }
-.line[data-tone="error"] { color: var(--color-bad); }
+/* A file that was refused has no page of its own: its row says the whole reason. */
+.line[data-tone="error"] { color: var(--color-bad); white-space: normal; line-height: 1.35; }
 #skinList .side:empty { display: none; }
 .side { min-width: 40px; font-size: 14px; color: var(--color-second); text-align: right; }
 .act { position: absolute; top: 50%; right: 5px; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border-radius: var(--round); color: var(--color-second); }
