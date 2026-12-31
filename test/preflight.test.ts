@@ -135,6 +135,18 @@ test('forced encoders report encoder_unavailable only when they fail', async () 
   });
 });
 
+test('a self-test that never ends counts as failed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const service = new PreflightService({
+    danserDir: '/nowhere', danserBin: '', platform: 'win32', env: {}, renderEncoder: 'h264_nvenc', runCommand: () => new Promise(() => undefined),
+  });
+  let probes: Awaited<ReturnType<typeof service.probeAll>> | undefined;
+  void service.probeAll().then((result) => { probes = result; });
+  for (let tries = 0; !probes && tries < 20_000; tries += 1) { t.mock.timers.tick(5_000); await new Promise((resolve) => setImmediate(resolve)); }
+  assert.ok(probes?.length);
+  for (const probe of probes) assert.deepEqual([probe.ok, probe.error], [false, 'timed out (killed)']);
+});
+
 test('nothing working yields unknown, and renderer problems take precedence', async () => {
   await withDanser(['ffmpeg/ffmpeg'], async (directory) => {
     const service = new PreflightService({ danserDir: directory, platform: 'linux', env: DISPLAY_ENV, runCommand: fakeRunner([], []) });

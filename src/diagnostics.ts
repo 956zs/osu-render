@@ -749,7 +749,7 @@ async function defaultRunCommand(
   file: string, args: string[], options: { env: NodeJS.ProcessEnv; timeoutMs: number },
 ): Promise<{ stdout: string; stderr: string }> {
   return execFileAsync(file, args, {
-    env: options.env, timeout: options.timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+    env: options.env, timeout: options.timeoutMs, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, windowsHide: true,
   });
 }
 

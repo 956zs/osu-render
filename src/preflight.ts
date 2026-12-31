@@ -17,6 +17,8 @@ export { libraryEnvironment } from './platform.js';
 
 const execFileAsync = promisify(execFile);
 const PROBE_ERROR_CHARS = 1500;
+/** How long a command that ran out of time may take to end. */
+const KILL_GRACE_MS = 2000;
 
 export interface CommandOptions {
   env: NodeJS.ProcessEnv;
@@ -165,7 +167,7 @@ export class PreflightService {
     if (tools.offscreenCapable) return { display: true, detail: 'offscreen (danser ≥0.12)' };
     if (!this.env.DISPLAY && !this.env.WAYLAND_DISPLAY) return { display: false, detail: 'DISPLAY and WAYLAND_DISPLAY are not set' };
     try {
-      const { stdout } = await this.runCommand('glxinfo', ['-B'], { env: this.env, timeoutMs: 10_000 });
+      const { stdout } = await this.command('glxinfo', ['-B'], { env: this.env, timeoutMs: 10_000 });
       if (stdout.includes('Accelerated: yes') && stdout.includes('OpenGL')) return { display: true };
       return { display: false, detail: 'OpenGL is not hardware accelerated' };
     } catch (error) {
@@ -182,7 +184,7 @@ export class PreflightService {
     ];
     const started = performance.now();
     try {
-      await this.runCommand(tools.ffmpeg, args, {
+      await this.command(tools.ffmpeg, args, {
         env: libraryEnvironment(tools.libraryDirs, this.env, this.platform), timeoutMs,
       });
       return { encoder, ok: true, durationMs: elapsedSince(started) };
@@ -190,11 +192,20 @@ export class PreflightService {
       return { encoder, ok: false, durationMs: elapsedSince(started), error: failureText(error) };
     }
   }
+
+  /** A process that hangs in a graphics driver can outlive even SIGKILL. The queue waits for this check, so nobody waits for that process. */
+  private async command(file: string, args: string[], options: CommandOptions): Promise<{ stdout: string; stderr: string }> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error('timed out'), { killed: true })), options.timeoutMs + KILL_GRACE_MS);
+    });
+    try { return await Promise.race([this.runCommand(file, args, options), late]); } finally { clearTimeout(timer); }
+  }
 }
 
 async function runCommand(file: string, args: string[], options: CommandOptions): Promise<{ stdout: string; stderr: string }> {
   return execFileAsync(file, args, {
-    env: options.env, timeout: options.timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true,
+    env: options.env, timeout: options.timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024, windowsHide: true,
   });
 }
 

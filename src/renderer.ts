@@ -230,7 +230,7 @@ export class DanserRenderer {
 
   private async validateVideo(tools: DanserTools, videoPath: string): Promise<void> {
     const { stdout } = await execFileAsync(tools.ffprobe, videoCheckArgs(videoPath), {
-      timeout: VIDEO_CHECK_TIMEOUT_MS, env: libraryEnvironment(tools.libraryDirs, process.env, this.platform),
+      timeout: VIDEO_CHECK_TIMEOUT_MS, killSignal: 'SIGKILL', env: libraryEnvironment(tools.libraryDirs, process.env, this.platform),
       maxBuffer: 1024 * 1024, windowsHide: true,
     });
     if (!hasPictureAndSound(stdout)) throw new AppError('RENDER_FAILED', 'Output video validation failed.', 500);
