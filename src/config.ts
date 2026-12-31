@@ -35,7 +35,7 @@ export const limits = Object.freeze({
   maxArchiveEntries: 5000,
   softMinFreeBytes: 15 * GIB,
   hardMinFreeBytes: 8 * GIB,
-  maxQueue: wholeNumber('MAX_QUEUE', 100),
+  maxQueue: wholeNumber('MAX_QUEUE', 200),
   maxRenderMinutes: 30,
   /** VIDEO_RETENTION_HOURS: how long finished renders keep their video, replay and log. */
   replayRetentionMs: RETENTION_MS,
