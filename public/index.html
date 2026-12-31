@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0d0e11">
   <title data-i18n="app.title">osu! Render</title>
   <link rel="preload" href="/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -20,30 +20,24 @@
   <symbol id="i-muted" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4"/></symbol>
 </svg>
 <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to content</a>
-
-<div class="stage" id="stage" aria-hidden="true">
-  <canvas id="backdrop"></canvas>
-  <canvas id="playfield"></canvas>
-  <div class="shade"></div>
-</div>
-<video id="jobVideo" class="film" preload="metadata" playsinline hidden></video>
-<div class="shade film-shade" id="filmShade" aria-hidden="true" hidden></div>
 
 <header class="top">
   <nav class="nav" id="tabs" aria-label="Sections" data-i18n-aria-label="nav.label">
     <a href="#/render" data-route="render" data-i18n="nav.render">Render</a>
-    <a href="#/history" data-route="history" data-i18n="nav.history">History</a>
     <a href="#/skins" data-route="skins" data-i18n="nav.skins">Skins</a>
     <a href="#/diagnostics" data-route="diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
   </nav>
   <div class="notices">
     <p role="status" aria-live="polite"><a class="problem" id="rendererNotice" href="#/diagnostics" hidden></a></p>
-    <button type="button" class="glass small" id="updateOpen" aria-expanded="false" aria-controls="updateBanner" hidden></button>
+    <button type="button" class="glass" id="updateOpen" aria-expanded="false" aria-controls="updateBanner" hidden></button>
   </div>
   <section class="update" id="updateBanner" role="status" aria-live="polite" hidden>
     <strong id="updateTitle"></strong>
@@ -55,97 +49,156 @@
     <a id="updateNotes" class="update-notes" target="_blank" rel="noopener noreferrer" hidden data-i18n="update.notes">Full release notes</a>
     <button type="button" id="updateApply" class="primary" hidden data-i18n="update.apply">Update now</button>
   </section>
-  <div class="lang" id="language" role="group" aria-label="Language" data-i18n-aria-label="header.language">
-    <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
-    <button type="button" data-lang="zh-TW" lang="zh-TW" aria-label="繁體中文" aria-pressed="false">中文</button>
-    <button type="button" data-lang="es" lang="es" aria-label="Español" aria-pressed="false">ES</button>
-  </div>
+  <select class="lang" id="language" aria-label="Language" data-i18n-aria-label="header.language">
+    <option value="en" lang="en">English</option>
+    <option value="zh-TW" lang="zh-TW">繁體中文</option>
+    <option value="es" lang="es">Español</option>
+  </select>
+  <button type="button" class="primary" id="addReplays" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="queue.add">Add replays</span></button>
+  <button type="button" class="primary" id="skinAdd" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="skins.upload">Upload .osk</span></button>
 </header>
-
-<p class="score" id="score" hidden><span class="number" id="scoreValue"></span><span id="scoreAccuracy"></span></p>
+<input id="file" type="file" accept=".osr" multiple hidden>
+<input id="skinFile" type="file" accept=".osk" hidden>
 
 <main id="main">
-    <section class="view foot" id="view-render" data-view="render">
+    <section class="view" id="view-render" data-view="render">
       <form class="token" id="tokenField" hidden>
-        <h1 class="title" tabindex="-1" data-i18n="upload.token">This server needs a token</h1>
-        <div class="row">
+        <h1 tabindex="-1" data-i18n="upload.token">This server needs a token</h1>
+        <div class="actions">
           <input id="token" class="field" type="password" autocomplete="current-password" aria-label="Service token" data-i18n-aria-label="upload.tokenLabel">
           <button type="submit" class="primary" data-i18n="upload.tokenSave">Continue</button>
         </div>
-        <p class="line error" id="tokenError" role="alert" hidden data-i18n="errors.UNAUTHORIZED">The service token is missing or invalid.</p>
+        <p class="error" id="tokenError" role="alert" hidden data-i18n="errors.UNAUTHORIZED">The service token is missing or invalid.</p>
       </form>
 
-      <div id="renderIdle">
-        <h1 class="title" id="renderTitle" tabindex="-1"><span class="with-mouse" data-i18n="render.title">Drop a replay here</span><span class="with-touch" data-i18n="render.titleTouch">Choose a replay</span></h1>
-        <div class="row">
-          <div class="quick">
-            <label class="pick" for="skin"><span data-i18n="settings.skin.select">Skin</span>
-              <select id="skin" data-option="skin"><option value="default" selected data-i18n="settings.skin.default">Default</option></select>
-            </label>
-            <label class="pick" for="resolution"><span data-i18n="settings.output.resolution">Resolution</span>
-              <select id="resolution" data-option="resolution"><option value="360p">360p</option><option value="480p">480p</option><option value="720p">720p</option><option value="1080p" selected>1080p</option></select>
-            </label>
-            <label class="pick" for="speedProfile"><span data-i18n="quick.speed">Speed</span>
-              <select id="speedProfile" data-option="speedProfile" aria-describedby="speedHint"><option value="fast" data-i18n="quick.speedFast">Fastest</option><option value="balanced" selected data-i18n="quick.speedBalanced">Balanced</option><option value="quality" data-i18n="quick.speedQuality">Best picture</option></select>
-            </label>
-            <label class="pick toggle"><span id="skipIntroLabel" data-i18n="quick.skipIntro">Skip intro</span>
-              <input id="skipIntro" data-option="skipIntro" type="checkbox" class="sr-only" aria-labelledby="skipIntroLabel" checked><span id="skipIntroState" aria-hidden="true">On</span>
-            </label>
-            <label class="pick dim" for="backgroundDim"><span data-i18n="settings.background.dim">Background dim</span>
-              <span class="range"><output id="backgroundDimValue" for="backgroundDim">30%</output><input id="backgroundDim" data-option="backgroundDim" type="range" min="0" max="100" value="30"></span>
-            </label>
-            <p class="sr-only" id="speedHint" data-i18n="quick.speedHint">Fastest gives slightly lower image quality, with bloom off. Best picture is the slowest, with the sharpest image and bigger files.</p>
+      <div class="bench" id="bench">
+        <section class="list" id="queue" aria-label="Queue" data-i18n-aria-label="queue.label" hidden>
+          <div class="group" id="runningGroup" hidden>
+            <h2 data-i18n="queue.running">Rendering</h2>
+            <ul class="rows" id="runningRows"></ul>
           </div>
-          <div class="actions">
-            <button type="button" id="presetsOpen" class="glass" data-i18n="presets.label">Presets</button>
-            <button type="button" id="moreSettings" class="glass" data-i18n="quick.more">All settings</button>
-            <label class="primary" id="drop"><input id="file" type="file" accept=".osr" class="sr-only" aria-describedby="uploadLimits"><span data-i18n="upload.choose">Choose file</span></label>
-            <p class="sr-only" id="uploadLimits" data-i18n="upload.limits">One .osr file, up to 5 MiB, osu!standard only</p>
+          <div class="group" id="waitingGroup" hidden>
+            <h2 id="waitingTitle"></h2>
+            <button type="button" id="cancelAll" data-i18n="queue.cancelAll">Cancel all</button>
+            <ol class="rows" id="waitingRows"></ol>
           </div>
-        </div>
-      </div>
+          <div class="group" id="unfinishedGroup" hidden>
+            <h2 data-i18n="queue.unfinished">Not finished</h2>
+            <button type="button" id="retryAll" data-i18n="queue.retryAll">Try all again</button>
+            <button type="button" id="clearUnfinished" data-i18n="queue.clear">Clear</button>
+            <ul class="rows" id="unfinishedRows"></ul>
+          </div>
+          <div class="group" id="doneGroup" hidden>
+            <h2 data-i18n="queue.done">Finished</h2>
+            <button type="button" id="downloadAll"></button>
+            <ul class="rows" id="doneRows"></ul>
+          </div>
+          <details class="group" id="earlierGroup" hidden>
+            <summary data-i18n="queue.earlier">Video deleted</summary>
+            <ul class="rows" id="earlierRows"></ul>
+          </details>
+          <button type="button" class="glass" id="showMore" hidden data-i18n="queue.more">Show more</button>
+          <p class="error" id="queueStatus" role="status" aria-live="polite"></p>
+          <p class="sr-only" id="queueSpoken" role="status" aria-live="polite"></p>
+        </section>
 
-      <div id="job" hidden>
-        <h1 class="title" id="jobHeading" tabindex="-1"><button type="button" id="detailsOpen" aria-expanded="false" aria-controls="jobDetails"><span id="jobTitle"></span><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button></h1>
-        <div class="row">
-          <div class="now">
-            <p class="line" id="jobLine"><span id="progressPercent"></span><span class="second" id="progressState"></span></p>
-            <p class="line error" id="jobError" role="alert" hidden><span id="jobErrorText"></span></p>
-          </div>
-          <div class="actions">
-            <div class="player" id="player" hidden>
-              <button type="button" id="playToggle" class="glass round" aria-label="Play"><svg class="icon" aria-hidden="true"><use id="playIcon" href="#i-play"/></svg></button>
-              <button type="button" id="muteToggle" class="glass round" aria-label="Mute"><svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-sound"/></svg></button>
-              <input type="range" class="volume" id="volume" min="0" max="1" step="0.05" value="1" aria-label="Volume" data-i18n-aria-label="player.volume">
-              <button type="button" id="fullscreen" class="glass round" aria-label="Full screen" data-i18n-aria-label="player.fullscreen"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button>
+        <div class="work">
+          <section class="now" id="now">
+            <div class="screen" id="renderScreen">
+              <div class="stage" id="stage" aria-hidden="true">
+                <canvas id="backdrop"></canvas>
+                <canvas id="playfield"></canvas>
+              </div>
+              <video id="jobVideo" class="film" preload="metadata" playsinline hidden></video>
+              <button type="button" id="playToggle" class="play" aria-label="Play" hidden><svg class="icon" aria-hidden="true"><use id="playIcon" href="#i-play"/></svg></button>
             </div>
-            <button type="button" id="cancel" class="glass" hidden data-i18n="job.cancel">Cancel</button>
-            <button type="button" id="another" class="glass" hidden data-i18n="job.another">Render another</button>
-            <button type="button" id="retry" class="primary" hidden data-i18n="job.retry">Try again</button>
-            <button type="button" id="download" class="primary" hidden data-i18n="job.download">Download MP4</button>
-          </div>
-        </div>
-        <p class="sr-only" id="jobStatus" role="status" aria-live="polite"></p>
-        <div class="song" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Render progress" data-i18n-aria-label="job.progress"><canvas id="strip" aria-hidden="true"></canvas></div>
-        <input type="range" class="seek" id="seek" min="0" max="1000" value="0" hidden aria-label="Position in the video" data-i18n-aria-label="player.position">
-      </div>
 
-      <aside class="panel" id="jobDetails" aria-labelledby="detailsTitle" hidden>
-        <div class="panel-head">
-          <h2 id="detailsTitle"></h2>
-          <button type="button" id="detailsClose" class="glass round" aria-label="Close" data-i18n-aria-label="common.close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+            <div class="first" id="first" hidden>
+              <h1 id="firstTitle" tabindex="-1"><span class="with-mouse" data-i18n="render.title">Drop replays here</span><span class="with-touch" data-i18n="render.titleTouch">Choose replays to render</span></h1>
+              <button type="button" class="primary" id="chooseReplays" data-i18n="queue.choose">Choose replays</button>
+            </div>
+
+            <div id="job" hidden>
+              <div class="song" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Render progress" data-i18n-aria-label="job.progress"><canvas id="strip" aria-hidden="true"></canvas></div>
+              <input type="range" class="seek" id="seek" min="0" max="1000" value="0" hidden aria-label="Position in the video" data-i18n-aria-label="player.position">
+              <div class="about">
+                <div class="names">
+                  <h1 id="jobTitle" tabindex="-1"></h1>
+                  <p class="second" id="jobMap"></p>
+                </div>
+                <div class="state">
+                  <p id="jobState"><span class="figure" id="jobFigure"></span><span class="second" id="jobSecond"></span></p>
+                  <div class="player" id="player" hidden>
+                    <button type="button" id="muteToggle" class="glass round" aria-label="Mute"><svg class="icon" aria-hidden="true"><use id="muteIcon" href="#i-sound"/></svg></button>
+                    <input type="range" class="volume" id="volume" min="0" max="1" step="0.05" value="1" aria-label="Volume" data-i18n-aria-label="player.volume">
+                    <button type="button" id="fullscreen" class="glass round" aria-label="Full screen" data-i18n-aria-label="player.fullscreen"><svg class="icon" aria-hidden="true"><use href="#i-full"/></svg></button>
+                  </div>
+                </div>
+              </div>
+              <p class="error" id="jobError" role="alert" hidden></p>
+              <div class="actions" id="jobActions">
+                <button type="button" id="download" class="glass" hidden data-i18n="job.download">Download MP4</button>
+                <button type="button" id="retry" class="glass" hidden data-i18n="job.retry">Try again</button>
+                <button type="button" id="again" class="glass" hidden data-i18n="job.again" data-i18n-title="job.againHint" title="Uses the settings on this page">Render again</button>
+                <button type="button" id="cancel" class="glass" hidden data-i18n="job.cancel">Cancel</button>
+                <button type="button" id="goFirst" class="glass" hidden data-i18n="job.first">Render next</button>
+                <button type="button" id="remove" class="glass" hidden data-i18n="job.remove">Remove</button>
+                <button type="button" id="deleteFiles" class="glass" hidden data-i18n="job.deleteFiles">Delete video</button>
+                <button type="button" id="detailsOpen" class="glass" aria-expanded="false" aria-controls="jobDetails" hidden data-i18n="job.details">Details</button>
+              </div>
+              <div id="jobDetails" hidden>
+                <dl class="facts" id="jobFacts"></dl>
+                <p class="second" id="jobLede" data-i18n="job.activeLede">You can close this tab, the job keeps going on the server.</p>
+              </div>
+              <p class="sr-only" id="jobStatus" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <button type="button" class="glass" id="settingsOpen" aria-expanded="false" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span data-i18n="settings.open">Settings</span></button>
+          <aside class="settings" id="settings" aria-labelledby="settingsTitle">
+            <h2 id="settingsTitle"></h2>
+            <fieldset class="seg" id="settingsTarget" hidden>
+              <legend class="sr-only" data-i18n="settings.target">Change the settings of</legend>
+              <label><input type="radio" name="target" value="one" class="sr-only" checked><span data-i18n="settings.one">Only this one</span></label>
+              <label><input type="radio" name="target" value="all" class="sr-only"><span id="targetAll"></span></label>
+            </fieldset>
+            <label class="part skin" for="skin"><span class="name" data-i18n="settings.skin.select">Skin</span>
+              <span class="sign"><canvas id="skinSign" aria-hidden="true"></canvas><span id="skinName" aria-hidden="true"></span><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
+                <select id="skin" data-option="skin"><option value="default" selected data-i18n="settings.skin.default">Default</option></select></span>
+            </label>
+            <fieldset class="part">
+              <legend class="name" data-i18n="settings.output.resolution">Resolution</legend>
+              <div class="seg">
+                <label><input type="radio" id="resolution-360p" name="resolution" data-option="resolution" value="360p" class="sr-only"><span>360p</span></label>
+                <label><input type="radio" id="resolution-480p" name="resolution" data-option="resolution" value="480p" class="sr-only"><span>480p</span></label>
+                <label><input type="radio" id="resolution-720p" name="resolution" data-option="resolution" value="720p" class="sr-only"><span>720p</span></label>
+                <label><input type="radio" id="resolution-1080p" name="resolution" data-option="resolution" value="1080p" class="sr-only" checked><span>1080p</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="part" aria-describedby="speedHint">
+              <legend class="name" data-i18n="quick.speed">Speed</legend>
+              <div class="seg" title="Fastest gives slightly lower image quality, with bloom off. Best picture is the slowest, with the sharpest image and bigger files." data-i18n-title="quick.speedHint">
+                <label><input type="radio" id="speedProfile-fast" name="speedProfile" data-option="speedProfile" value="fast" class="sr-only"><span data-i18n="quick.speedFast">Fastest</span></label>
+                <label><input type="radio" id="speedProfile-balanced" name="speedProfile" data-option="speedProfile" value="balanced" class="sr-only" checked><span data-i18n="quick.speedBalanced">Balanced</span></label>
+                <label><input type="radio" id="speedProfile-quality" name="speedProfile" data-option="speedProfile" value="quality" class="sr-only"><span data-i18n="quick.speedQuality">Best picture</span></label>
+              </div>
+              <p class="sr-only" id="speedHint" data-i18n="quick.speedHint">Fastest gives slightly lower image quality, with bloom off. Best picture is the slowest, with the sharpest image and bigger files.</p>
+            </fieldset>
+            <label class="part"><span class="name" data-i18n="settings.background.dim">Background dim</span>
+              <span class="range"><input id="backgroundDim" data-option="backgroundDim" type="range" min="0" max="100" value="30"><output id="backgroundDimValue" for="backgroundDim">30%</output></span>
+            </label>
+            <div class="switches">
+              <label class="setting switch"><span data-i18n="quick.skipIntro">Skip intro</span><input id="skipIntro" data-option="skipIntro" type="checkbox" class="tog-input" checked><span class="tog" aria-hidden="true"></span></label>
+              <div id="quickPlugins"></div>
+            </div>
+            <div class="actions">
+              <button type="button" id="moreSettings" class="glass" data-i18n="quick.more">All settings</button>
+              <button type="button" id="presetsOpen" class="glass" data-i18n="presets.label">Presets</button>
+            </div>
+            <p class="error" id="settingsStatus" role="status" aria-live="polite"></p>
+          </aside>
         </div>
-        <dl class="facts" id="jobFacts"></dl>
-        <ol class="steps" id="steps" aria-label="Stages" data-i18n-aria-label="job.stages">
-          <li data-step="uploaded"><span class="step-label" data-i18n="job.steps.uploaded">Uploaded</span></li>
-          <li data-step="resolving"><span class="step-label" data-i18n="job.steps.resolving">Beatmap found</span></li>
-          <li data-step="downloading"><span class="step-label" data-i18n="job.steps.downloading">Beatmap downloaded</span></li>
-          <li data-step="queued"><span class="step-label" data-i18n="job.steps.queued">Queued</span></li>
-          <li data-step="rendering"><span class="step-label" data-i18n="job.steps.rendering">Rendering</span></li>
-          <li data-step="completed"><span class="step-label" data-i18n="job.steps.completed">Done</span></li>
-        </ol>
-        <p class="second" id="jobLede"></p>
-      </aside>
+      </div>
 
       <dialog class="panel" id="presetsDialog" aria-labelledby="presetsTitle">
         <div class="panel-head">
@@ -230,47 +283,40 @@
       </dialog>
     </section>
 
-    <section class="view history" id="view-history" data-view="history" aria-labelledby="historyTitle" hidden>
-      <h1 class="sr-only" id="historyTitle" tabindex="-1" data-i18n="history.title">History</h1>
-      <button type="button" id="historyRefresh" class="glass small corner" data-i18n="history.refresh">Refresh</button>
-      <p class="line error" id="historyStatus" role="status" aria-live="polite"></p>
-      <div class="empty" id="historyEmpty" hidden>
-        <p class="title" data-i18n="history.empty">Nothing rendered yet</p>
-        <a class="primary" href="#/render" data-i18n="history.emptyAction">Render a replay</a>
-      </div>
-      <ul class="bands" id="historyList"></ul>
-      <p class="second end" id="historyHint" hidden data-i18n="history.hint">Your last 20 renders. Files are deleted automatically after a while.</p>
-    </section>
-
-    <section id="view-skins" data-view="skins" aria-labelledby="skinsTitle" hidden>
-     <div class="view foot">
-      <div class="row">
-        <div>
-          <h1 class="title" id="skinsTitle" tabindex="-1"></h1>
-          <p class="second"><span class="with-mouse" data-i18n="skins.play">Click the circles to play. Z and X work too.</span><span class="with-touch" data-i18n="skins.playTouch">Tap the circles and play.</span></p>
+    <section class="view" id="view-skins" data-view="skins" aria-labelledby="skinsTitle" hidden>
+      <div class="bench">
+        <section class="list" aria-label="Installed skins" data-i18n-aria-label="skins.list">
+          <ul class="rows" id="skinList"></ul>
+        </section>
+        <div class="work">
+          <section class="now">
+            <div class="screen" id="skinScreen"></div>
+            <div class="about">
+              <div class="names">
+                <h1 id="skinsTitle" tabindex="-1"></h1>
+                <p class="second"><span class="with-mouse" data-i18n="skins.play">Click the circles to play. Z and X work too.</span><span class="with-touch" data-i18n="skins.playTouch">Tap the circles and play.</span></p>
+              </div>
+              <button type="button" class="glass" id="skinUse"></button>
+            </div>
+            <p id="skinStatus" role="status" aria-live="polite"></p>
+            <dl class="parts" id="skinParts"></dl>
+          </section>
         </div>
-        <label class="primary" id="skinDrop"><input id="skinFile" type="file" accept=".osk" class="sr-only"><span data-i18n="skins.upload">Upload .osk</span></label>
       </div>
-      <p class="second" id="skinStatus" role="status" aria-live="polite"></p>
-      <ul class="skins" id="skinList" role="list"></ul>
-     </div>
-     <dl class="parts" id="skinParts"></dl>
     </section>
 
-    <section id="view-diagnostics" data-view="diagnostics" aria-labelledby="diagnosticsTitle" hidden>
-      <div class="view foot" id="diagnostics">
+    <section class="view sheet" id="view-diagnostics" data-view="diagnostics" aria-labelledby="diagnosticsTitle" hidden>
+      <div class="report" id="diagnostics">
         <div class="status" id="rendererStatus" role="status" aria-live="polite">
-          <h1 class="title" id="diagnosticsTitle" tabindex="-1"><span id="rendererLabel" data-i18n="diagnostics.title">Diagnostics</span></h1>
+          <h1 id="diagnosticsTitle" tabindex="-1"><span id="rendererLabel" data-i18n="diagnostics.title">Diagnostics</span></h1>
           <p class="second" id="rendererReason"></p>
         </div>
-        <div class="row">
-          <dl class="figures" id="rendererFacts"></dl>
-          <div class="actions">
-            <button type="button" id="diagCopy" class="glass" data-i18n="diagnostics.copy">Copy summary</button>
-            <button type="button" id="diagIssue" class="glass" data-i18n="diagnostics.issue">Open GitHub issue</button>
-            <button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics.send">Send to developer</button>
-            <button type="button" id="diagDownload" class="primary" data-i18n="diagnostics.download">Download report</button>
-          </div>
+        <dl class="facts" id="rendererFacts"></dl>
+        <div class="actions">
+          <button type="button" id="diagDownload" class="primary" data-i18n="diagnostics.download">Download report</button>
+          <button type="button" id="diagCopy" class="glass" data-i18n="diagnostics.copy">Copy summary</button>
+          <button type="button" id="diagIssue" class="glass" data-i18n="diagnostics.issue">Open GitHub issue</button>
+          <button type="button" id="diagSend" class="glass" hidden data-i18n="diagnostics.send">Send to developer</button>
         </div>
         <p class="second" id="diagStatus" role="status" aria-live="polite"></p>
         <textarea class="field" id="diagSummary" readonly hidden aria-label="Report summary" data-i18n-aria-label="diagnostics.summaryLabel"></textarea>
