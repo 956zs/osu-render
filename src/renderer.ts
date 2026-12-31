@@ -60,16 +60,19 @@ export interface RendererOptions {
 }
 
 interface ActiveRender {
-  jobId: string;
-  process: ChildProcess;
   cancelled: boolean;
+  /** danser, while it runs. */
+  process?: ChildProcess;
+  /** Ends the plugins' video stage. */
+  readonly abort: AbortController;
 }
 
 type Outcome = 'completed' | 'failed' | 'cancelled' | 'timeout' | 'stalled';
 
 export class DanserRenderer {
-  private active: ActiveRender | null = null;
-  private stage: { jobId: string; abort: AbortController } | null = null;
+  private readonly active = new Map<string, ActiveRender>();
+  /** Resolves when the last started danser has loaded: its start writes files that all of them share. */
+  private starting: Promise<void> = Promise.resolve();
   private readonly platform: NodeJS.Platform;
 
   constructor(private readonly options: RendererOptions) {
@@ -80,13 +83,26 @@ export class DanserRenderer {
     const danserOutput = path.join(this.options.paths.danserOutput, `${job.id}.mp4`);
     const partOutput = path.join(this.options.paths.videos, `${job.id}.mp4.part`);
     const finalOutput = path.join(this.options.paths.videos, `${job.id}.mp4`);
+    const active: ActiveRender = { cancelled: false, abort: new AbortController() };
+    this.active.set(job.id, active);
+    try {
+      return await this.renderJob(job, active, { danserOutput, partOutput, finalOutput }, onProgress);
+    } finally {
+      if (this.active.get(job.id) === active) this.active.delete(job.id);
+    }
+  }
+
+  private async renderJob(
+    job: RenderRow, active: ActiveRender, files: { danserOutput: string; partOutput: string; finalOutput: string }, onProgress: ProgressListener,
+  ): Promise<RenderResult> {
+    const { danserOutput, partOutput, finalOutput } = files;
     await this.cleanupOutputs(job.id);
     const tools = await resolveDanserTools(this.options.danserDir, this.options.danserBin, this.platform);
     const args = buildDanserArguments(job, this.options.settingsName);
     try {
-      const speed = await this.runDanser(job.id, tools, args, onProgress);
+      const speed = await this.runDanser(job.id, active, tools, args, onProgress);
       await access(danserOutput);
-      await this.runPlugins(job, danserOutput, tools);
+      await this.runPlugins(job, active, danserOutput, tools);
       await renameWithRetry(danserOutput, partOutput);
       await this.validateVideo(tools, partOutput);
       await renameWithRetry(partOutput, finalOutput);
@@ -98,15 +114,12 @@ export class DanserRenderer {
   }
 
   async cancel(jobId: string): Promise<void> {
-    if (this.stage?.jobId === jobId) {
-      this.stage.abort.abort();
-      await this.cleanupOutputs(jobId).catch(() => undefined);
-      return;
-    }
-    const active = this.active;
-    if (!active || active.jobId !== jobId) return;
+    const active = this.active.get(jobId);
+    if (!active) return;
     active.cancelled = true;
+    active.abort.abort();
     const child = active.process;
+    if (!child) { await this.cleanupOutputs(jobId).catch(() => undefined); return; }
     const exited = hasExited(child) ? Promise.resolve() : new Promise<void>((resolve) => child.once('exit', () => resolve()));
     terminateProcessTree(child, false, this.platform);
     const force = setTimeout(() => terminateProcessTree(child, true, this.platform),
@@ -117,24 +130,41 @@ export class DanserRenderer {
   }
 
   /** The plugins' video stage; a plugin problem is logged by the host and never fails the render. */
-  private async runPlugins(job: RenderRow, video: string, tools: DanserTools): Promise<void> {
+  private async runPlugins(job: RenderRow, active: ActiveRender, video: string, tools: DanserTools): Promise<void> {
     const options = parseRenderOptions(job.options_json);
     if (!this.options.plugins?.wants(options)) return;
-    const stage = { jobId: job.id, abort: new AbortController() };
-    this.stage = stage;
     try {
-      await this.options.plugins.runVideoStage(job, video, options, tools, stage.abort.signal);
+      await this.options.plugins.runVideoStage(job, video, options, tools, active.abort.signal);
     } catch (error) {
-      if (stage.abort.signal.aborted) throw error;
+      if (active.abort.signal.aborted) throw error;
       // the host isolates each plugin; this is the host itself failing (e.g. no ffprobe): keep danser's video
       log('warn', 'plugin_stage_failed', { component: 'render', jobId: job.id, error: redactText(String(error)) });
-    } finally {
-      if (this.stage === stage) this.stage = null;
     }
   }
 
   private async runDanser(
     jobId: string,
+    active: ActiveRender,
+    tools: DanserTools,
+    args: string[],
+    onProgress: ProgressListener,
+  ): Promise<SpeedSummary> {
+    const before = this.starting;
+    let loaded!: () => void;
+    this.starting = new Promise((resolve) => { loaded = resolve; });
+    try {
+      await before;
+      if (active.cancelled) throw new AppError('RENDER_FAILED', 'The render was cancelled before danser started.', 500);
+      return await this.watchDanser(jobId, active, tools, args, (progress, detail) => { loaded(); onProgress(progress, detail); });
+    } finally {
+      loaded();
+      active.process = undefined;
+    }
+  }
+
+  private async watchDanser(
+    jobId: string,
+    active: ActiveRender,
     tools: DanserTools,
     args: string[],
     onProgress: ProgressListener,
@@ -145,8 +175,7 @@ export class DanserRenderer {
       env: libraryEnvironment(tools.libraryDirs, process.env, this.platform),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const active: ActiveRender = { jobId, process: child, cancelled: false };
-    this.active = active;
+    active.process = child;
     const tail = new OutputTail(this.options.logTailBytes ?? appConfig.diagnostics.logTailBytes);
     const speed = new SpeedTracker();
     const listener: ProgressListener = (progress, detail) => { speed.record(detail.speed); onProgress(progress, detail); };
@@ -187,7 +216,6 @@ export class DanserRenderer {
     } finally {
       clearTimeout(timeout);
       clearTimeout(watchdog);
-      if (this.active === active) this.active = null;
       await this.writeLog(jobId, tail, `${outcome} (${exitText})`);
     }
   }

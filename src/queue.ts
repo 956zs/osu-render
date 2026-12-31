@@ -1,7 +1,8 @@
 import { rm } from 'node:fs/promises';
+import { appConfig } from './app-config.js';
 import { AppError, internalErrorDetail, publicError } from './errors.js';
 import type { RenderDatabase } from './database.js';
-import type { BeatmapResolver } from './beatmap-resolver.js';
+import type { BeatmapResolver, ResolvedBeatmap } from './beatmap-resolver.js';
 import type { DanserRenderer, ProgressDetail } from './renderer.js';
 import type { StorageManager } from './storage.js';
 import type { RenderFinishedEvent, RenderReporter, ReplayMetadata, RenderRow } from './types.js';
@@ -13,9 +14,10 @@ import { isHardwareEncoder, isSupportedEncoder } from './encoders.js';
 const ENCODER_FAILURES: readonly string[] = ['RENDER_FAILED', 'RENDER_STALLED'];
 
 export class RenderQueue {
-  private running = false;
+  /** Renders danser works on now. */
+  private readonly running = new Set<string>();
   private stopping = false;
-  private currentJobId: string | null = null;
+  private readonly maps = new Slots(appConfig.queue.parallelMaps);
   /** Speed and ETA of rendering jobs; memory only, dropped when the render ends. */
   private readonly stats = new Map<string, ProgressDetail>();
 
@@ -27,6 +29,10 @@ export class RenderQueue {
     reporter?: RenderReporter;
     /** Tests the encoders again and answers the one that works, or "unknown". */
     checkEncoder?: () => Promise<string>;
+    /** How many renders run at the same time; 1 by default. */
+    parallel?: number;
+    /** The map of a render is on the disk now. Must not hold up the queue. */
+    onMap?: (id: string, map: ResolvedBeatmap) => Promise<unknown>;
   }) {}
 
   private get database(): RenderDatabase { return this.dependencies.database; }
@@ -35,7 +41,7 @@ export class RenderQueue {
   private get storage(): StorageManager { return this.dependencies.storage; }
 
   start(): void {
-    void this.pump();
+    this.pump();
   }
 
   /**
@@ -69,31 +75,23 @@ export class RenderQueue {
     }
     this.database.cancel(id);
     this.stats.delete(id);
-    void this.pump(); // the next render may have waited for this one's map
-    if (row.status === 'rendering') await this.renderer.cancel(id);
-    await removeReplay(row);
+    // The replay stays until the files expire, so that the render can be started again.
+    if (this.running.has(id)) await this.renderer.cancel(id);
   }
 
-  private async pump(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    try {
-      while (!this.stopping) {
-        const next = this.database.nextQueued();
-        if (!next) return;
-        await this.process(next);
-      }
-    } finally {
-      this.running = false;
-      this.currentJobId = null;
+  private pump(): void {
+    while (!this.stopping && this.running.size < (this.dependencies.parallel ?? 1)) {
+      const next = this.database.nextQueued();
+      if (!next || !this.database.markRendering(next.id)) return;
+      this.running.add(next.id);
+      void this.process(next).finally(() => { this.running.delete(next.id); this.pump(); });
     }
   }
 
   private async process(job: RenderRow): Promise<void> {
-    this.currentJobId = job.id;
     try {
       await this.storage.guardNewRender();
-      if (!this.database.markRendering(job.id)) return;
+      if (this.database.getRender(job.id)?.status !== 'rendering') return;
       const { path: output, speed } = await this.renderer.render(this.database.getRender(job.id) as RenderRow,
         (progress, detail) => {
           this.database.setProgress(job.id, progress);
@@ -120,7 +118,6 @@ export class RenderQueue {
       if (this.database.getRender(job.id)?.status === 'cancelled') return;
       const safe = publicError(error);
       this.database.markFailed(job.id, safe.code, safe.publicMessage, internalErrorDetail(error));
-      await removeReplay(this.database.getRender(job.id));
       log('error', 'render_failed', {
         component: 'worker', jobId: job.id, code: safe.code, message: safe.message,
         ...renderStats(this.database.getRender(job.id)), ...debugError(error),
@@ -141,25 +138,27 @@ export class RenderQueue {
   }
 
   private async prepare(id: string, replay: ReplayMetadata): Promise<void> {
+    const free = await this.maps.take();
     try {
+      if (this.stopping || this.database.getRender(id)?.status === 'cancelled') return;
       const resolved = await this.resolver.resolve(replay.beatmapChecksum, () => {
         if (!this.database.setStatus(id, 'downloading')) throw new Error('the render was cancelled');
       });
       if (this.database.getRender(id)?.status === 'cancelled') return;
       this.database.updateBeatmap(id, resolved.metadata);
       this.database.setStatus(id, 'queued');
+      void this.dependencies.onMap?.(id, resolved).catch((error: unknown) => log('warn', 'map_hook_failed', { component: 'worker', jobId: id, ...debugError(error) }));
     } catch (error) {
       if (this.stopping || this.database.getRender(id)?.status === 'cancelled') return;
       const safe = publicError(error);
       this.database.markFailed(id, safe.code, safe.publicMessage, internalErrorDetail(error));
-      await removeReplay(this.database.getRender(id));
       log('error', 'beatmap_resolution_failed', {
         component: 'resolver', jobId: id, code: safe.code, ...debugError(error),
       });
       this.report(id, 'failed');
     } finally {
-      // Whatever became of this one, the renders behind it have waited for it.
-      await this.pump();
+      free();
+      this.pump();
     }
   }
 
@@ -189,6 +188,16 @@ function debugError(error: unknown): Record<string, string> {
   return { errorName: typeof error, errorMessage: String(error) };
 }
 
-async function removeReplay(row: RenderRow | undefined): Promise<void> {
-  if (row?.replay_path) await rm(row.replay_path, { force: true });
+/** Lets a fixed number of tasks run; the others wait in line. A batch of replays must not ask osu! for all maps at once. */
+class Slots {
+  private free: number;
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(size: number) { this.free = size; }
+
+  /** Waits for a slot and answers the function that gives it back. */
+  async take(): Promise<() => void> {
+    if (this.free > 0) this.free -= 1; else await new Promise<void>((resolve) => this.waiting.push(resolve));
+    return () => { const next = this.waiting.shift(); if (next) next(); else this.free += 1; };
+  }
 }

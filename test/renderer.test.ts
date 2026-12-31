@@ -219,3 +219,23 @@ test('a failing plugin host never fails the render step', async () => {
     await assert.rejects(renderer.render(job('host-job'), () => undefined), (error: Error) => !/host broke/.test(error.message));
   });
 });
+
+test('a second danser waits until the first one has loaded, and a render cancelled before that never starts', async () => {
+  const script = `setTimeout(() => console.log('Progress: 1%, Speed: 1.00x, ETA: 9s'), 300); setInterval(() => {}, 1000);`;
+  await withRenderer(script, {}, async (renderer, paths) => {
+    const order: string[] = [];
+    let started!: () => void;
+    const both = new Promise<void>((resolve) => { started = resolve; });
+    const ends = [
+      assert.rejects(renderer.render(job('first'), () => { order.push('first'); }), { code: 'RENDER_FAILED' }),
+      assert.rejects(renderer.render(job('never'), () => { order.push('never'); }), /cancelled before danser started/),
+      assert.rejects(renderer.render(job('second'), () => { order.push('second'); started(); }), { code: 'RENDER_FAILED' }),
+    ];
+    await renderer.cancel('never');
+    await both;
+    assert.deepEqual(order, ['first', 'second']);
+    await Promise.all([renderer.cancel('first'), renderer.cancel('second')]);
+    await Promise.all(ends);
+    await assert.rejects(readFile(path.join(paths.logs, 'never.log')), { code: 'ENOENT' });
+  });
+});

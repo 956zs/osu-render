@@ -144,6 +144,8 @@ async function withQueue(
     resolve: (id: string, onDownloading: () => void) => Promise<void>;
     render?: (row: RenderRow) => Promise<void>;
     checkEncoder?: () => Promise<string>;
+    parallel?: number;
+    onMap?: (id: string) => Promise<unknown>;
   },
   run: (workshop: Workshop) => Promise<void>,
 ): Promise<void> {
@@ -167,6 +169,7 @@ async function withQueue(
       cancel: async () => undefined,
     },
     ...(hooks.checkEncoder ? { checkEncoder: hooks.checkEncoder } : {}),
+    parallel: hooks.parallel, onMap: hooks.onMap,
   } as unknown as ConstructorParameters<typeof RenderQueue>[0]);
   const upload = async (id: string): Promise<string> => {
     const replayPath = path.join(directory, `${id}.osr`);
@@ -209,17 +212,18 @@ test('a render cancelled while its map is looked up stays cancelled', async () =
   });
 });
 
-test('a waiting render starts when the one before it fails or is cancelled without a map', async () => {
+test('a render without a map, whether it fails or is cancelled, does not hold up the next one', async () => {
   for (const end of ['fail', 'cancel'] as const) {
     const lookup = gate();
     await withQueue({ resolve: async (id) => { if (id === 'a') await lookup.opened; } }, async ({ queue, upload, settle, rendered }) => {
       await upload('a');
       await upload('b');
-      await settle('b', 'queued');
-      if (end === 'fail') lookup.fail(new AppError('BEATMAP_NOT_FOUND', 'missing', 404)); else await queue.cancel('a');
       await settle('b', 'completed');
-      assert.deepEqual(rendered, ['b'], end);
+      if (end === 'fail') lookup.fail(new AppError('BEATMAP_NOT_FOUND', 'missing', 404)); else await queue.cancel('a');
+      await settle('a', end === 'fail' ? 'failed' : 'cancelled');
       lookup.open();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(rendered, ['b'], end);
     });
   }
 });
@@ -278,4 +282,77 @@ test('a failed encoder test or no working encoder leaves the waiting renders as 
       assert.equal(database.getRender('b')?.encoder, 'h264_nvenc');
     });
   }
+});
+
+test('a batch renders one after the other, in the order the owner gives it', async () => {
+  const first = gate();
+  let most = 0;
+  let now = 0;
+  await withQueue({
+    resolve: async () => undefined,
+    render: async (row) => { now += 1; most = Math.max(most, now); if (row.id === 'a') await first.opened; now -= 1; },
+  }, async ({ upload, settle, database, rendered }) => {
+    for (const id of ['a', 'b', 'c', 'd']) await upload(id);
+    await settle('d', 'queued');
+    database.reorder('c', ['d', 'b', 'c']);
+    database.reorder('someone else', ['c', 'd', 'b']);
+    assert.deepEqual(['d', 'b', 'c'].map((id) => database.queuePosition(id)), [1, 2, 3]);
+    first.open();
+    await settle('c', 'completed');
+    assert.deepEqual(rendered, ['a', 'd', 'b', 'c']);
+    assert.equal(most, 1);
+  });
+});
+
+test('as many renders as wanted run at the same time, and never the same one twice', async () => {
+  const gates = new Map(['a', 'b', 'c'].map((id) => [id, gate()]));
+  await withQueue({ resolve: async () => undefined, parallel: 2, render: (row) => gates.get(row.id)!.opened }, async ({ upload, settle, rendered, queue }) => {
+    for (const id of gates.keys()) await upload(id);
+    await settle('c', 'queued');
+    await settle('b', 'rendering');
+    queue.start();
+    assert.deepEqual(rendered, ['a', 'b']);
+    gates.get('b')!.open();
+    await settle('c', 'rendering');
+    assert.deepEqual(rendered, ['a', 'b', 'c']);
+    for (const one of gates.values()) one.open();
+    await settle('a', 'completed');
+    await settle('c', 'completed');
+  });
+});
+
+test('failed and cancelled renders keep their replay, so that they can be started again', async () => {
+  await withQueue({
+    resolve: async (id) => { if (id === 'no-map') throw new AppError('BEATMAP_NOT_FOUND', 'missing', 404); },
+    render: async (row) => { if (row.id === 'broken') throw new AppError('RENDER_FAILED', 'boom', 500); await new Promise(() => undefined); },
+  }, async ({ upload, settle, queue }) => {
+    const replays = [await upload('no-map'), await upload('broken')];
+    await settle('broken', 'failed');
+    replays.push(await upload('cancelled'));
+    await settle('cancelled', 'rendering');
+    await queue.cancel('cancelled');
+    for (const replay of replays) await access(replay);
+  });
+});
+
+test('only a few maps are looked up at the same time, and a cancelled render does not ask for its own', async () => {
+  const open = gate();
+  const asked: string[] = [];
+  await withQueue({ resolve: async (id) => { asked.push(id); await open.opened; } }, async ({ upload, settle, queue }) => {
+    for (const id of ['a', 'b', 'c', 'd', 'e']) await upload(id);
+    assert.deepEqual(asked, ['a', 'b', 'c']);
+    await queue.cancel('d');
+    open.open();
+    await settle('e', 'completed');
+    assert.deepEqual(asked, ['a', 'b', 'c', 'e']);
+  });
+});
+
+test('a picture that cannot be made never touches the render', async () => {
+  const seen: string[] = [];
+  await withQueue({ resolve: async () => undefined, onMap: async (id) => { seen.push(id); throw new Error('no ffmpeg'); } }, async ({ upload, settle }) => {
+    await upload('a');
+    await settle('a', 'completed');
+    assert.deepEqual(seen, ['a']);
+  });
 });
