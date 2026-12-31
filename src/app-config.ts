@@ -52,7 +52,6 @@ export interface AppConfig {
   queue: { perClient: number; uploadsPerMinute: number; parallelMaps: number; maxParallelRenders: number; estimateFrom: number };
   history: { defaultLimit: number; maxLimit: number };
   /** Small pictures of the maps' own backgrounds, kept for the history. */
-  thumbs: { width: number; height: number; timeoutMs: number };
   localSongs: { autoDetect: boolean; maxFiles: number; progressEvery: number };
   /** .osz download URLs (`{id}` = beatmapset id) tried after the ones in BEATMAP_MIRRORS. */
   /** Attempts per mirror on connection errors, the pause between them, the TCP+TLS connect limit and one download's limit. */
@@ -92,7 +91,7 @@ export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CO
 }
 
 export function validateAppConfig(value: unknown): AppConfig {
-  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'queue', 'history', 'thumbs', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
+  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'queue', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
   const encoders = object(root.encoders, 'encoders', ['autoOrder', 'selfTest']);
   const autoOrder = object(encoders.autoOrder, 'encoders.autoOrder');
   if (!('default' in autoOrder)) throw configError('encoders.autoOrder.default', 'is required');
@@ -112,7 +111,6 @@ export function validateAppConfig(value: unknown): AppConfig {
     'notesMaxChars', 'notesMaxItems', 'notesItemChars']);
   const queue = object(root.queue, 'queue', ['perClient', 'uploadsPerMinute', 'parallelMaps', 'maxParallelRenders', 'estimateFrom']);
   const history = object(root.history, 'history', ['defaultLimit', 'maxLimit']);
-  const thumbs = object(root.thumbs, 'thumbs', ['width', 'height', 'timeoutMs']);
   const localSongs = object(root.localSongs, 'localSongs', ['autoDetect', 'maxFiles', 'progressEvery']);
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
   const preview = object(root.preview, 'preview', ['ttlSeconds']);
@@ -193,11 +191,6 @@ export function validateAppConfig(value: unknown): AppConfig {
       parallelMaps: integer(queue.parallelMaps, 'queue.parallelMaps', 1),
       maxParallelRenders: integer(queue.maxParallelRenders, 'queue.maxParallelRenders', 1),
       estimateFrom: integer(queue.estimateFrom, 'queue.estimateFrom', 1),
-    },
-    thumbs: {
-      width: integer(thumbs.width, 'thumbs.width', 16),
-      height: integer(thumbs.height, 'thumbs.height', 16),
-      timeoutMs: integer(thumbs.timeoutMs, 'thumbs.timeoutMs', 100),
     },
     history: {
       defaultLimit: integer(history.defaultLimit, 'history.defaultLimit', 1),

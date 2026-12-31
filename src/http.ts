@@ -23,7 +23,6 @@ import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
 import { COVER_SIZES, type CoverStore } from './covers.js';
-import type { ThumbStore } from './thumbs.js';
 import { modsRate } from './danser-timeline.js';
 import { readRenderBackground, readRenderScene, type SceneSources } from './render-scene.js';
 import { readImage, type ImageFile } from './image-file.js';
@@ -81,8 +80,6 @@ export interface HttpDependencies {
   scene?: SceneSources;
   /** Covers of maps that are gone, for GET /api/renders/:id/cover/:size. Without it the route answers 404. */
   covers?: Pick<CoverStore, 'get'>;
-  /** Small pictures of the maps' own backgrounds, for GET /api/renders/:id/thumb; the cover takes their place. */
-  thumbs?: Pick<ThumbStore, 'get'>;
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
@@ -394,7 +391,9 @@ async function renderCover(request: FastifyRequest, dependencies: HttpDependenci
 
 async function renderThumb(request: FastifyRequest, dependencies: HttpDependencies): Promise<ImageFile> {
   const render = renderOf(request, dependencies);
-  const thumb = await dependencies.thumbs?.get(render.id) ?? await dependencies.covers?.get(render.beatmapset_id, 'band');
+  // Every song of a pack has its own background, but the pack has only one cover.
+  const thumb = await readRenderBackground(render, sceneSources(dependencies), appConfig.scene).catch(() => null)
+    ?? await dependencies.covers?.get(render.beatmapset_id, 'band');
   if (!thumb) throw new AppError('NOT_FOUND', 'There is no picture for this map.', 404);
   return thumb;
 }

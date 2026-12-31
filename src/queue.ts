@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { appConfig } from './app-config.js';
 import { AppError, internalErrorDetail, publicError } from './errors.js';
 import type { RenderDatabase } from './database.js';
-import type { BeatmapResolver, ResolvedBeatmap } from './beatmap-resolver.js';
+import type { BeatmapResolver } from './beatmap-resolver.js';
 import type { DanserRenderer, ProgressDetail } from './renderer.js';
 import type { StorageManager } from './storage.js';
 import type { RenderFinishedEvent, RenderReporter, ReplayMetadata, RenderRow } from './types.js';
@@ -31,8 +31,6 @@ export class RenderQueue {
     checkEncoder?: () => Promise<string>;
     /** How many renders run at the same time; 1 by default. */
     parallel?: number;
-    /** The map of a render is on the disk now. Must not hold up the queue. */
-    onMap?: (id: string, map: ResolvedBeatmap) => Promise<unknown>;
   }) {}
 
   private get database(): RenderDatabase { return this.dependencies.database; }
@@ -147,7 +145,6 @@ export class RenderQueue {
       if (this.database.getRender(id)?.status === 'cancelled') return;
       this.database.updateBeatmap(id, resolved.metadata);
       this.database.setStatus(id, 'queued');
-      void this.dependencies.onMap?.(id, resolved).catch((error: unknown) => log('warn', 'map_hook_failed', { component: 'worker', jobId: id, ...debugError(error) }));
     } catch (error) {
       if (this.stopping || this.database.getRender(id)?.status === 'cancelled') return;
       const safe = publicError(error);

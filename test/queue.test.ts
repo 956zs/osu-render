@@ -145,7 +145,6 @@ async function withQueue(
     render?: (row: RenderRow) => Promise<void>;
     checkEncoder?: () => Promise<string>;
     parallel?: number;
-    onMap?: (id: string) => Promise<unknown>;
   },
   run: (workshop: Workshop) => Promise<void>,
 ): Promise<void> {
@@ -169,7 +168,7 @@ async function withQueue(
       cancel: async () => undefined,
     },
     ...(hooks.checkEncoder ? { checkEncoder: hooks.checkEncoder } : {}),
-    parallel: hooks.parallel, onMap: hooks.onMap,
+    parallel: hooks.parallel,
   } as unknown as ConstructorParameters<typeof RenderQueue>[0]);
   const upload = async (id: string): Promise<string> => {
     const replayPath = path.join(directory, `${id}.osr`);
@@ -348,11 +347,3 @@ test('only a few maps are looked up at the same time, and a cancelled render doe
   });
 });
 
-test('a picture that cannot be made never touches the render', async () => {
-  const seen: string[] = [];
-  await withQueue({ resolve: async () => undefined, onMap: async (id) => { seen.push(id); throw new Error('no ffmpeg'); } }, async ({ upload, settle }) => {
-    await upload('a');
-    await settle('a', 'completed');
-    assert.deepEqual(seen, ['a']);
-  });
-});

@@ -177,3 +177,19 @@ test('GET /api/renders/:id/cover/:size asks for the map of the render and nothin
     assert.equal((await app.inject({ method: 'GET', url: `/api/renders/${ID}/cover/band`, headers: auth })).statusCode, 404);
   });
 });
+
+test('GET /api/renders/:id/thumb is the background of the map, else its cover, else nothing', async () => {
+  const COVER = Buffer.from('cover');
+  const get = async (set: number | null | undefined) => (set ? { type: 'image/jpeg' as const, body: COVER } : null);
+  await withServer(async (app, { map, row }) => {
+    const read = () => app.inject({ method: 'GET', url: `/api/renders/${ID}/thumb`, headers: auth });
+    const own = await read();
+    assert.deepEqual([own.statusCode, own.headers['content-type'], own.headers['x-content-type-options']], [200, 'image/png', 'nosniff']);
+    assert.deepEqual(own.rawPayload, PNG);
+    row.beatmapset_id = 77;
+    await rm(path.join(path.dirname(map), 'bg.png'));
+    assert.deepEqual((await read()).rawPayload, COVER);
+    row.beatmapset_id = null;
+    assert.equal((await read()).json().error.code, 'NOT_FOUND');
+  }, true, { get } as HttpDependencies['covers']);
+});

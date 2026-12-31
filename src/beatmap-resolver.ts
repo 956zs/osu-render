@@ -24,14 +24,9 @@ export interface LocalBeatmapSource {
   lookup(md5: string): Promise<LocalBeatmap | null>;
 }
 
-interface FoundBeatmap {
+interface ResolvedBeatmap {
   metadata: BeatmapMetadata;
   cache: BeatmapRow;
-}
-
-export interface ResolvedBeatmap extends FoundBeatmap {
-  /** The .osu file the replay was played on. */
-  osuFile: string | null;
 }
 
 export class BeatmapResolver {
@@ -51,10 +46,10 @@ export class BeatmapResolver {
     const { metadata, cache } = await this.find(checksum, onDownloading);
     const osuFile = await findMatchingOsu(cache.map_path, checksum).catch(() => null);
     const names = osuFile ? songNames(await readFile(osuFile, 'utf8').catch(() => '')) : {};
-    return { metadata: { ...metadata, ...names }, cache, osuFile };
+    return { metadata: { ...metadata, ...names }, cache };
   }
 
-  private async find(checksum: string, onDownloading: () => void): Promise<FoundBeatmap> {
+  private async find(checksum: string, onDownloading: () => void): Promise<ResolvedBeatmap> {
     const cached = await this.findCached(checksum);
     if (cached) return {
       metadata: {
@@ -82,7 +77,7 @@ export class BeatmapResolver {
   }
 
   /** Copies the set from a local osu!stable Songs folder; any failure falls back to the API and mirrors. */
-  private async resolveLocal(checksum: string): Promise<FoundBeatmap | null> {
+  private async resolveLocal(checksum: string): Promise<ResolvedBeatmap | null> {
     const local = await this.localSongs?.lookup(checksum).catch(() => null);
     if (!local) return null;
     const metadata: BeatmapMetadata = {

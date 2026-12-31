@@ -72,7 +72,6 @@
   },
   "queue": { "perClient": 100, "uploadsPerMinute": 120, "parallelMaps": 3, "maxParallelRenders": 4, "estimateFrom": 12 },
   "history": { "defaultLimit": 20, "maxLimit": 200 },
-  "thumbs": { "width": 480, "height": 270, "timeoutMs": 15000 },
   "localSongs": { "autoDetect": true, "maxFiles": 300000, "progressEvery": 5000 },
   "mirrors": {
     "fallback": [

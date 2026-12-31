@@ -152,8 +152,7 @@ test('replays of the same set share one download, and each gets the names of its
       const resolver = new BeatmapResolver(paths, database, api, new MirrorChain([mirror]), LIMITS);
       const maps = await Promise.all(songs.map((title) => resolver.resolve(sum(osu(title)), () => undefined)));
       assert.equal(downloads, 1);
-      assert.deepEqual(maps.map((map) => [map.metadata.title, map.metadata.artist, path.basename(map.osuFile ?? '')]),
-        songs.map((title) => [title, 'Someone', `${title}.osu`]));
+      assert.deepEqual(maps.map((map) => [map.metadata.title, map.metadata.artist]), songs.map((title) => [title, 'Someone']));
       const again = await resolver.resolve(sum(osu('Two')), () => undefined);
       assert.deepEqual([again.metadata.title, downloads], ['Two', 1]);
     } finally { database.close(); }
