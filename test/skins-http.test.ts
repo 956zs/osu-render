@@ -109,7 +109,7 @@ test('rejects .osk uploads over the configured size limit', async () => {
   });
 });
 
-test('skin uploads share the per-client upload rate limit', async () => {
+test('skin uploads have a rate limit per client', async () => {
   await withServer(async (app) => {
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 6; attempt += 1) {

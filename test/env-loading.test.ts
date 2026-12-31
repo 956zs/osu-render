@@ -72,8 +72,8 @@ test('invalid encoder and settings name fail at startup with a clear error', asy
 
 test('address, port and queue length: empty values count as unset, wrong ones stop the start', async () => {
   const listen = '[settings.host, settings.port, limits.maxQueue]';
-  assert.deepEqual(await loadConfig('', {}, listen), ['127.0.0.1', 3030, 20]);
-  assert.deepEqual(await loadConfig('HOST=\nPORT=\nMAX_QUEUE=\n', {}, listen), ['127.0.0.1', 3030, 20]);
+  assert.deepEqual(await loadConfig('', {}, listen), ['127.0.0.1', 3030, 100]);
+  assert.deepEqual(await loadConfig('HOST=\nPORT=\nMAX_QUEUE=\n', {}, listen), ['127.0.0.1', 3030, 100]);
   assert.deepEqual(await loadConfig('HOST=0.0.0.0\nPORT=8080\nMAX_QUEUE=5\n', {}, listen), ['0.0.0.0', 8080, 5]);
   for (const PORT of ['abc', '65536', '-1', '80.5']) await assert.rejects(loadConfig('', { PORT }, 'null'), { stderr: /PORT must be a whole number from 0 to 65535/ }, PORT);
   await assert.rejects(loadConfig('', { MAX_QUEUE: 'many' }, 'null'), { stderr: /MAX_QUEUE must be a whole number \(got/ });

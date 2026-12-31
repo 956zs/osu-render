@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { appConfig } from '../src/app-config.js';
+import { settings } from '../src/config.js';
+import { RenderDatabase } from '../src/database.js';
+import { createHttpServer, type HttpDependencies } from '../src/http.js';
+import { DEFAULT_RENDER_OPTIONS, type RenderOptions } from '../src/render-options.js';
+import type { PreflightResult } from '../src/types.js';
+import { buildReplay } from './scene-files.js';
+
+const READY: PreflightResult = { renderer: true, display: true, encoder: 'libx264', probes: [] };
+const auth = settings.authToken ? { authorization: `Bearer ${settings.authToken}` } : {};
+const ME = '10.1.1.1';
+const OTHER = '10.2.2.2';
+const SMALL: RenderOptions = { ...DEFAULT_RENDER_OPTIONS, resolution: '720p' };
+
+type App = Awaited<ReturnType<typeof createHttpServer>>;
+type Response = Awaited<ReturnType<App['inject']>>;
+interface Bench {
+  app: App;
+  database: RenderDatabase;
+  enqueued: string[];
+  /** A render with its replay on the disk; answers its id. */
+  add(status: 'resolving' | 'queued' | 'rendering' | 'completed' | 'failed' | 'cancelled', client?: string): Promise<string>;
+  replay(id: string): string;
+  send(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object, client?: string): Promise<Response>;
+}
+
+async function withServer(run: (bench: Bench) => Promise<void>, extra: Partial<HttpDependencies> = {}): Promise<void> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-queue-http-'));
+  const replays = path.join(directory, 'replays');
+  const skins = path.join(directory, 'skins');
+  await mkdir(replays);
+  await mkdir(path.join(skins, 'Cool'), { recursive: true });
+  await writeFile(path.join(skins, 'Cool', 'skin.ini'), '');
+  const database = new RenderDatabase(path.join(directory, 'render.db'));
+  const enqueued: string[] = [];
+  const app = await createHttpServer({
+    database, queue: { enqueue: async (id: string) => { enqueued.push(id); } },
+    storage: { freeBytes: async () => 1024 ** 4, guardNewRender: async () => undefined },
+    preflight: {}, preflightState: { current: () => READY, refreshIfNeeded: async () => READY },
+    paths: { replays, videos: directory, data: directory, logs: directory }, skinsDir: skins, ...extra,
+  } as unknown as HttpDependencies);
+  const replay = (id: string): string => path.join(replays, `${id}.osr`);
+  try {
+    await run({
+      app, database, enqueued, replay,
+      async add(status, client = ME) {
+        const id = randomUUID();
+        await writeFile(replay(id), buildReplay());
+        database.createRender({ id, replayPath: replay(id), clientKey: client, encoder: 'libx264', options: SMALL });
+        if (status === 'failed') database.markFailed(id, 'RENDER_FAILED', 'boom');
+        else if (status === 'cancelled') database.cancel(id);
+        else if (status !== 'resolving') {
+          database.updateBeatmap(id, { id: 1, beatmapsetId: 2, title: 'T', artist: 'A', version: 'V', creator: 'C', totalLength: 90 });
+          database.setStatus(id, 'queued');
+          if (status !== 'queued') database.markRendering(id);
+          if (status === 'completed') {
+            database.setStatus(id, 'finalizing');
+            database.markCompleted(id, path.join(directory, `${id}.mp4`), Date.now() + 60_000);
+          }
+        }
+        return id;
+      },
+      send: (method, url, payload, client = ME) => app.inject({ method, url, headers: auth, remoteAddress: client, ...(payload ? { payload } : {}) }),
+    });
+  } finally {
+    await app.close();
+    database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+const codeOf = (response: { json(): { error: { code: string } } }): string => response.json().error.code;
+
+test('a failed render starts again from its replay and gives its place to the new one', async () => {
+  await withServer(async ({ send, add, database, enqueued, replay }) => {
+    const failed = await add('failed');
+    const answer = await send('POST', `/api/renders/${failed}/again`);
+    assert.equal(answer.statusCode, 200, answer.body);
+    const { id } = answer.json();
+    assert.notEqual(id, failed);
+    assert.deepEqual(enqueued, [id]);
+    assert.deepEqual(await readFile(replay(id)), await readFile(replay(failed)));
+    assert.equal(database.getRender(id)?.height, 720, 'with the settings of the first one');
+    const list = (await send('GET', '/api/renders')).json().renders as Array<{ id: string; options: RenderOptions }>;
+    assert.deepEqual(list.map((row) => row.id), [id]);
+    assert.equal(list[0].options.resolution, '720p');
+  });
+});
+
+test('a finished render stays in the list when it is rendered again with other settings', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const done = await add('completed');
+    const answer = await send('POST', `/api/renders/${done}/again`, { options: { resolution: '480p', skin: 'Cool' } });
+    assert.equal(answer.statusCode, 200, answer.body);
+    assert.deepEqual([database.getRender(answer.json().id)?.height, database.getRender(done)?.replaced_by], [480, null]);
+    assert.equal((await send('GET', '/api/renders')).json().renders.length, 2);
+  });
+});
+
+test('what cannot be rendered again says why, and leaves no replay behind', async () => {
+  await withServer(async ({ send, add, database, replay, enqueued }) => {
+    assert.equal(codeOf(await send('POST', `/api/renders/${await add('queued')}/again`)), 'RENDER_ACTIVE');
+    assert.equal(codeOf(await send('POST', `/api/renders/${await add('rendering')}/again`)), 'RENDER_ACTIVE');
+    const gone = await add('failed');
+    await rm(replay(gone));
+    const answer = await send('POST', `/api/renders/${gone}/again`);
+    assert.deepEqual([answer.statusCode, codeOf(answer)], [410, 'REPLAY_GONE']);
+    const deleted = await add('completed');
+    database.markFilesDeleted(deleted);
+    assert.equal(codeOf(await send('POST', `/api/renders/${deleted}/again`)), 'REPLAY_GONE');
+    const failed = await add('failed');
+    for (const options of [{ skin: 'Nope' }, { resolution: '9000p' }, 'text']) {
+      assert.equal(codeOf(await send('POST', `/api/renders/${failed}/again`, { options })), 'INVALID_OPTIONS');
+    }
+    await writeFile(replay(failed), 'no longer a replay');
+    assert.equal((await send('POST', `/api/renders/${failed}/again`)).statusCode, 400);
+    assert.equal(database.getRender(failed)?.replaced_by, null);
+    assert.deepEqual(enqueued, []);
+    await access(replay(failed));
+  });
+});
+
+test('settings of a waiting render change, those of a started one do not', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const waiting = await add('queued');
+    const answer = await send('PATCH', `/api/renders/${waiting}`, { options: { resolution: '1080p', skin: 'Cool' } });
+    assert.equal(answer.statusCode, 200, answer.body);
+    assert.deepEqual([answer.json().options.skin, database.getRender(waiting)?.height], ['Cool', 1080]);
+    assert.equal(codeOf(await send('PATCH', `/api/renders/${waiting}`, { options: { skin: '../x' } })), 'INVALID_OPTIONS');
+    assert.equal(codeOf(await send('PATCH', `/api/renders/${waiting}`, {})), 'INVALID_OPTIONS');
+    assert.equal(database.getRender(waiting)?.height, 1080);
+    const started = await send('PATCH', `/api/renders/${await add('rendering')}`, { options: {} });
+    assert.deepEqual([started.statusCode, codeOf(started)], [409, 'RENDER_ACTIVE']);
+  });
+});
+
+test('the order of the queue is the one that was sent, and only good ids are taken', async () => {
+  await withServer(async ({ send, add }) => {
+    const ids = [await add('queued'), await add('queued'), await add('queued')];
+    const order = [ids[2], ids[0], ids[1]];
+    assert.equal((await send('PUT', '/api/queue', { order })).statusCode, 200);
+    const list = (await send('GET', '/api/renders')).json().renders as Array<{ id: string; queuePosition: number }>;
+    assert.deepEqual([...list].sort((a, b) => a.queuePosition - b.queuePosition).map((row) => row.id), order);
+    for (const bad of [{}, { order: 'x' }, { order: [1] }, { order: ['../x'] }, { order: Array(10_000).fill(ids[0]) }]) {
+      assert.equal((await send('PUT', '/api/queue', bad)).statusCode, 400);
+    }
+  });
+});
+
+test('other people cannot restart, change or move a render', async () => {
+  await withServer(async ({ send, add, database, enqueued }) => {
+    const waiting = [await add('queued'), await add('queued')];
+    const failed = await add('failed');
+    assert.equal((await send('POST', `/api/renders/${failed}/again`, undefined, OTHER)).statusCode, 404);
+    assert.equal((await send('PATCH', `/api/renders/${waiting[0]}`, { options: { resolution: '480p' } }, OTHER)).statusCode, 404);
+    await send('PUT', '/api/queue', { order: [waiting[1], waiting[0]] }, OTHER);
+    assert.deepEqual(waiting.map((id) => database.queuePosition(id)), [1, 2]);
+    assert.equal(database.getRender(waiting[0])?.height, 720);
+    assert.deepEqual(enqueued, []);
+  });
+});
+
+test('one client can have only so many unfinished renders', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const failed = await add('failed');
+    for (let count = 0; count < appConfig.queue.perClient; count += 1) {
+      database.createRender({ id: `r${count}`, replayPath: '/r.osr', clientKey: ME, encoder: 'libx264' });
+    }
+    const answer = await send('POST', `/api/renders/${failed}/again`);
+    assert.deepEqual([answer.statusCode, codeOf(answer)], [429, 'QUEUE_FULL']);
+  });
+});
+
+test('the list says how long a waiting render will take once there is something to go by', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const waiting = await add('queued');
+    const row = async (): Promise<{ estimateMs: number | null; speed: number | null; eta: string | null }> =>
+      ((await send('GET', '/api/renders')).json().renders as Array<{ id: string; estimateMs: number; speed: number; eta: string }>).find(({ id }) => id === waiting)!;
+    assert.equal((await row()).estimateMs, null);
+    const done = await add('completed');
+    database.db.prepare('UPDATE renders SET started_at = 0, completed_at = 45000 WHERE id = ?').run(done);
+    assert.equal((await row()).estimateMs, 45_000, 'same length, same time');
+    assert.deepEqual([(await row()).speed, (await row()).eta], [null, null]);
+  });
+});
+
+test('the picture of a map is its own background, else its cover, else none', async () => {
+  const pictures = new Map<string, Buffer>();
+  const covers: Array<[number | null, string]> = [];
+  await withServer(async ({ send, add }) => {
+    const id = await add('queued');
+    const cover = await send('GET', `/api/renders/${id}/thumb`);
+    assert.deepEqual([cover.statusCode, cover.body, cover.headers['content-type']], [200, 'cover', 'image/jpeg']);
+    assert.deepEqual(covers, [[2, 'band']]);
+    pictures.set(id, Buffer.from('own'));
+    const own = await send('GET', `/api/renders/${id}/thumb`);
+    assert.equal(own.body, 'own');
+    assert.equal(own.headers['x-content-type-options'], 'nosniff');
+    assert.equal((await send('GET', `/api/renders/${await add('failed')}/thumb`)).statusCode, 404);
+  }, {
+    thumbs: { get: async (id: string) => (pictures.has(id) ? { type: 'image/jpeg', body: pictures.get(id)! } : null) },
+    covers: { get: async (set: number | null, size: string) => { if (!set) return null; covers.push([set, size]); return { type: 'image/jpeg', body: Buffer.from('cover') }; } },
+  } as unknown as Partial<HttpDependencies>);
+});

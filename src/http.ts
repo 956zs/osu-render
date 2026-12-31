@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { constants, access, copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -23,6 +23,8 @@ import type { LocalSongsStatus } from './local-songs.js';
 import { removeRenderFiles } from './storage.js';
 import { createPreviewSigner, type PreviewSigner } from './preview-url.js';
 import { COVER_SIZES, type CoverStore } from './covers.js';
+import type { ThumbStore } from './thumbs.js';
+import { modsRate } from './danser-timeline.js';
 import { readRenderBackground, readRenderScene, type SceneSources } from './render-scene.js';
 import { readImage, type ImageFile } from './image-file.js';
 import { readSkinPreview, readSkinSound, skinElementFile } from './skin-preview.js';
@@ -32,10 +34,11 @@ import { DEFAULT_SKIN, installSkin, listSkins, skinInvalid, skinNameFromFilename
 import { isPluginOptionsError, type PluginHost } from './plugins/host.js';
 import { PLUGIN_API_VERSION } from './plugins/manifest.js';
 
+/** Times of the last uploads of each client; replays and skins are counted on their own. */
 const uploadAttempts = new Map<string, number[]>();
 const UPLOAD_WINDOW_MS = 60_000;
 const DIAGNOSTICS_CACHE_MS = 30_000;
-const MAX_UPLOADS_PER_WINDOW = 5;
+const FINISHED: readonly string[] = ['completed', 'failed', 'cancelled'];
 const CONTENT_SECURITY_POLICY = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
   + "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 /** The only files served from public/ besides the i18n JSON: route → [file, content type]. */
@@ -51,6 +54,7 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
   '/mona-sans.woff2': ['mona-sans.woff2', 'font/woff2'],
 });
+const JOB_ID = /^[a-f0-9-]{36}$/i;
 const VIDEO_ROUTE = '/api/renders/:id/video';
 
 export interface HttpDependencies {
@@ -76,6 +80,8 @@ export interface HttpDependencies {
   scene?: SceneSources;
   /** Covers of maps that are gone, for GET /api/renders/:id/cover/:size. Without it the route answers 404. */
   covers?: Pick<CoverStore, 'get'>;
+  /** Small pictures of the maps' own backgrounds, for GET /api/renders/:id/thumb; the cover takes their place. */
+  thumbs?: Pick<ThumbStore, 'get'>;
 }
 
 export async function createHttpServer(dependencies: HttpDependencies): Promise<FastifyInstance> {
@@ -181,6 +187,10 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/renders/:id/background', async (request, reply) => sendFile(reply,
     await readRenderBackground(renderOf(request, dependencies), sceneSources(dependencies), appConfig.scene), 'private, max-age=86400'));
   app.get('/api/renders/:id/cover/:size', async (request, reply) => sendFile(reply, await renderCover(request, dependencies), 'private, max-age=86400'));
+  app.get('/api/renders/:id/thumb', async (request, reply) => sendFile(reply, await renderThumb(request, dependencies), 'private, max-age=3600'));
+  app.patch('/api/renders/:id', async (request) => changeRender(request, dependencies));
+  app.post('/api/renders/:id/again', async (request) => renderAgain(request, dependencies));
+  app.put('/api/queue', async (request) => reorderQueue(request, dependencies));
   app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
@@ -189,10 +199,71 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
 
 async function createRender(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
   const clientKey = clientKeyFor(request);
-  enforceUploadRate(clientKey);
+  enforceUploadRate(`replay ${clientKey}`, appConfig.queue.uploadsPerMinute);
+  const encoder = await guardQueue(clientKey, dependencies);
+  const upload = await request.file();
+  if (!upload || upload.fieldname !== 'replay') throw new AppError('INVALID_REPLAY', 'Upload a file field named replay.', 400);
+  if (!upload.filename.toLowerCase().endsWith('.osr')) throw new AppError('INVALID_REPLAY', 'Only .osr files are accepted.', 400);
+  const { id, replayPath } = await newReplay(dependencies);
+  try {
+    const { createWriteStream } = await import('node:fs');
+    await pipeline(upload.file, createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }));
+    return await startRender({ id, replayPath, clientKey, encoder, options: await checkedOptions(renderOptionsFrom(upload.fields), dependencies) }, dependencies);
+  } catch (error) {
+    await rm(replayPath, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Renders the replay of an earlier render once more: a failed or cancelled one gives its place in the list to the new
+ * one, a finished one stays. Without `options` the settings of the earlier render are used.
+ */
+async function renderAgain(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const clientKey = clientKeyFor(request);
+  const earlier = ownRender(request, dependencies);
+  if (!FINISHED.includes(earlier.status)) throw new AppError('RENDER_ACTIVE', 'This render has not ended yet.', 409);
+  if (earlier.files_deleted_at || !await access(earlier.replay_path, constants.R_OK).then(() => true, () => false)) {
+    throw new AppError('REPLAY_GONE', 'The replay of this render was deleted. Upload the file again.', 410);
+  }
+  const encoder = await guardQueue(clientKey, dependencies);
+  const options = await checkedOptions(bodyOptions(request) ?? parseRenderOptions(earlier.options_json), dependencies);
+  const { id, replayPath } = await newReplay(dependencies);
+  try {
+    await copyFile(earlier.replay_path, replayPath, constants.COPYFILE_EXCL);
+    const started = await startRender({ id, replayPath, clientKey, encoder, options }, dependencies);
+    dependencies.database.markReplaced(earlier.id, id);
+    return started;
+  } catch (error) {
+    await rm(replayPath, { force: true });
+    throw error;
+  }
+}
+
+/** Other settings for a render that has not started. */
+async function changeRender(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const { id } = ownRender(request, dependencies);
+  const wanted = bodyOptions(request);
+  if (!wanted) throw new AppError('INVALID_OPTIONS', 'Send the settings as options.', 400);
+  const options = await checkedOptions(wanted, dependencies);
+  if (!dependencies.database.updateOptions(id, options)) throw new AppError('RENDER_ACTIVE', 'This render has already started.', 409);
+  return { id, options };
+}
+
+async function reorderQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const order = (request.body as { order?: unknown } | null)?.order;
+  if (!Array.isArray(order) || order.length > limits.maxQueue || !order.every((id) => typeof id === 'string' && JOB_ID.test(id))) {
+    throw new AppError('INVALID_OPTIONS', 'Send the ids of the waiting renders as order.', 400);
+  }
+  dependencies.database.reorder(clientKeyFor(request), order as string[]);
+  return { ok: true };
+}
+
+/** Whether one more render may join the queue, and the encoder it will use. */
+async function guardQueue(clientKey: string, dependencies: HttpDependencies): Promise<string> {
   if (dependencies.updater?.applying) throw new AppError('RENDERER_UNAVAILABLE', 'The service is installing an update.', 503);
-  if (dependencies.database.activeCountForClient(clientKey) >= limits.maxOutstandingPerClient) {
-    throw new AppError('TOO_MANY_REQUESTS', 'This client already has too many outstanding jobs.', 429);
+  if (dependencies.database.activeCountForClient(clientKey) >= appConfig.queue.perClient) {
+    throw new AppError('QUEUE_FULL', 'This client already has too many outstanding jobs.', 429);
   }
   const preflightResult = await dependencies.preflightState.refreshIfNeeded(
     !isPreflightReady(dependencies.preflightState.current()),
@@ -202,35 +273,43 @@ async function createRender(request: FastifyRequest, dependencies: HttpDependenc
   }
   await dependencies.storage.guardNewRender();
   if (dependencies.database.activeCount() >= limits.maxQueue) throw new AppError('QUEUE_FULL', 'Render queue is full.', 429);
-  const upload = await request.file();
-  if (!upload || upload.fieldname !== 'replay') throw new AppError('INVALID_REPLAY', 'Upload a file field named replay.', 400);
-  if (!upload.filename.toLowerCase().endsWith('.osr')) throw new AppError('INVALID_REPLAY', 'Only .osr files are accepted.', 400);
+  return preflightResult.encoder;
+}
+
+async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; replayPath: string }> {
   const id = randomUUID();
-  const replayPath = path.join(dependencies.paths.replays, `${id}.osr`);
   await mkdir(dependencies.paths.replays, { recursive: true });
-  try {
-    const { createWriteStream } = await import('node:fs');
-    await pipeline(upload.file, createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }));
-    const options = withPlugins(renderOptionsFrom(upload.fields), dependencies.plugins);
-    if (options.skin !== DEFAULT_SKIN
-      && !(await listSkins(skinsDirOf(dependencies), appConfig.skins.maxNameLength)).includes(options.skin)) {
-      throw new AppError('INVALID_OPTIONS', 'The selected skin is not installed on this server.', 400);
-    }
-    const metadata = await parseReplayFile(replayPath);
-    if (metadata.playMode !== 0) throw new AppError('UNSUPPORTED_MODE', 'Only osu!standard replays are supported.', 400);
-    dependencies.database.createRender({
-      id, replayPath, clientKey, encoder: preflightResult.encoder, options,
-    });
-    await dependencies.queue.enqueue(id, metadata);
-    return { id, status: 'resolving' };
-  } catch (error) {
-    await rm(replayPath, { force: true });
-    throw error;
+  return { id, replayPath: path.join(dependencies.paths.replays, `${id}.osr`) };
+}
+
+async function startRender(
+  render: { id: string; replayPath: string; clientKey: string; encoder: string; options: Readonly<RenderOptions> }, dependencies: HttpDependencies,
+): Promise<object> {
+  const metadata = await parseReplayFile(render.replayPath);
+  if (metadata.playMode !== 0) throw new AppError('UNSUPPORTED_MODE', 'Only osu!standard replays are supported.', 400);
+  dependencies.database.createRender(render);
+  await dependencies.queue.enqueue(render.id, metadata);
+  return { id: render.id, status: 'resolving' };
+}
+
+/** Settings a render can start with: known plugins, and a skin that is installed. */
+async function checkedOptions(wanted: Readonly<RenderOptions>, dependencies: HttpDependencies): Promise<Readonly<RenderOptions>> {
+  const options = withPlugins(wanted, dependencies.plugins);
+  if (options.skin !== DEFAULT_SKIN
+    && !(await listSkins(skinsDirOf(dependencies), appConfig.skins.maxNameLength)).includes(options.skin)) {
+    throw new AppError('INVALID_OPTIONS', 'The selected skin is not installed on this server.', 400);
   }
+  return options;
+}
+
+/** `options` of a JSON body; undefined when it has none. */
+function bodyOptions(request: FastifyRequest): Readonly<RenderOptions> | undefined {
+  const options = (request.body as { options?: unknown } | null | undefined)?.options;
+  return options === undefined ? undefined : parseRenderOptions(JSON.stringify(options));
 }
 
 async function uploadSkin(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
-  enforceUploadRate(clientKeyFor(request));
+  enforceUploadRate(`skin ${clientKeyFor(request)}`, appConfig.skins.uploadsPerMinute);
   if (await dependencies.storage.freeBytes() < limits.hardMinFreeBytes) throw new StorageLowError();
   const upload = await request.file({ limits: { fileSize: appConfig.skins.maxOskBytes } });
   if (!upload || upload.fieldname !== 'skin') throw skinInvalid('Upload a file field named skin.');
@@ -285,6 +364,13 @@ async function renderCover(request: FastifyRequest, dependencies: HttpDependenci
   return cover;
 }
 
+async function renderThumb(request: FastifyRequest, dependencies: HttpDependencies): Promise<ImageFile> {
+  const render = renderOf(request, dependencies);
+  const thumb = await dependencies.thumbs?.get(render.id) ?? await dependencies.covers?.get(render.beatmapset_id, 'band');
+  if (!thumb) throw new AppError('NOT_FOUND', 'There is no picture for this map.', 404);
+  return thumb;
+}
+
 /** Pictures and sounds come out of downloads: fixed type, never sniffed, never run as a page. */
 function sendFile(reply: FastifyReply, file: { type: string; body: Buffer }, cacheControl: string): FastifyReply {
   return reply.type(file.type).header('Cache-Control', cacheControl).header('X-Content-Type-Options', 'nosniff')
@@ -293,6 +379,12 @@ function sendFile(reply: FastifyReply, file: { type: string; body: Buffer }, cac
 
 function renderOf(request: FastifyRequest, dependencies: HttpDependencies): RenderRow {
   return requireRender(dependencies.database.getRender(routeId(request)));
+}
+
+/** The render in the address when it is this client's own. Other clients' renders look the same as missing ones. */
+function ownRender(request: FastifyRequest, dependencies: HttpDependencies): RenderRow {
+  const found = dependencies.database.getRender(routeId(request));
+  return requireRender(found?.client_key === clientKeyFor(request) ? found : undefined);
 }
 
 function sceneSources(dependencies: HttpDependencies): SceneSources {
@@ -312,12 +404,10 @@ type SignedDependencies = HttpDependencies & { previewSigner: PreviewSigner };
 async function getRender(request: FastifyRequest, _reply: FastifyReply, dependencies: SignedDependencies): Promise<object> {
   const id = routeId(request);
   const row = requireRender(dependencies.database.getRender(id));
-  const queue = dependencies.queue as Partial<Pick<RenderQueue, 'liveStats'>>;
-  const stats = row.status === 'rendering' ? queue.liveStats?.(id) : undefined;
   const available = videoAvailable(row);
   return {
     ...serializeRender(row, dependencies.database.queuePosition(id)),
-    speed: stats?.speed ?? null, eta: stats?.eta ?? null,
+    ...liveStats(row, dependencies),
     previewUrl: available ? dependencies.previewSigner.url(row.id) : null,
     videoBytes: available ? await videoBytes(row) : null,
   };
@@ -359,9 +449,13 @@ async function listHistory(request: FastifyRequest, dependencies: SignedDependen
   const raw = (request.query as { limit?: unknown }).limit;
   const requested = typeof raw === 'string' && /^\d{1,6}$/.test(raw) ? Number(raw) : defaultLimit;
   const limit = Math.min(maxLimit, Math.max(1, requested));
+  const estimate = estimator(dependencies);
   return {
     renders: await Promise.all(dependencies.database.rendersForClient(clientKeyFor(request), limit).map(async (row) => ({
       ...serializeHistory(row),
+      ...liveStats(row, dependencies),
+      options: parseRenderOptions(row.options_json),
+      estimateMs: FINISHED.includes(row.status) ? null : estimate(row),
       queuePosition: dependencies.database.queuePosition(row.id),
       previewUrl: videoAvailable(row) ? dependencies.previewSigner.url(row.id) : null,
       videoBytes: videoAvailable(row) ? await videoBytes(row) : null,
@@ -369,13 +463,31 @@ async function listHistory(request: FastifyRequest, dependencies: SignedDependen
   };
 }
 
+/** Speed and time left while danser works on a render. */
+function liveStats(row: RenderRow, dependencies: HttpDependencies): { speed: number | null; eta: string | null } {
+  const queue = dependencies.queue as Partial<Pick<RenderQueue, 'liveStats'>>;
+  const stats = row.status === 'rendering' ? queue.liveStats?.(row.id) : undefined;
+  return { speed: stats?.speed ?? null, eta: stats?.eta ?? null };
+}
+
+/** How long a render will take in all, from earlier ones of the same size and speed. Null while nobody can know. */
+function estimator({ database }: HttpDependencies): (row: RenderRow) => number | null {
+  const rates = new Map<string, number | null>();
+  return (row) => {
+    if (!row.beatmap_length) return null;
+    const { speedProfile } = parseRenderOptions(row.options_json);
+    const key = `${row.height} ${speedProfile}`;
+    if (!rates.has(key)) rates.set(key, database.renderRate(row.height, speedProfile, appConfig.queue.estimateFrom));
+    const rate = rates.get(key);
+    return rate ? Math.round(row.beatmap_length / modsRate(row.mods ?? '') * rate * 1000) : null;
+  };
+}
+
 /** Frees disk space now instead of waiting for retention; the history row stays, marked as deleted. */
 async function deleteRenderFiles(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
-  const id = routeId(request);
-  const found = dependencies.database.getRender(id);
-  // Other clients' renders look the same as missing ones.
-  const render = requireRender(found?.client_key === clientKeyFor(request) ? found : undefined);
-  if (!['completed', 'failed', 'cancelled'].includes(render.status)) {
+  const render = ownRender(request, dependencies);
+  const { id } = render;
+  if (!FINISHED.includes(render.status)) {
     throw new AppError('RENDER_ACTIVE', 'Cancel the render before deleting its files.', 409);
   }
   if (!render.files_deleted_at) {
@@ -440,7 +552,7 @@ function requireRender(row: RenderRow | undefined): RenderRow {
 
 function routeId(request: FastifyRequest): string {
   const params = request.params as { id?: string };
-  if (!params.id || !/^[a-f0-9-]{36}$/i.test(params.id)) throw new AppError('INTERNAL_ERROR', 'Invalid render id.', 404);
+  if (!params.id || !JOB_ID.test(params.id)) throw new AppError('INTERNAL_ERROR', 'Invalid render id.', 404);
   return params.id;
 }
 
@@ -492,14 +604,14 @@ function authorize(request: FastifyRequest): void {
   if (!timingSafeEqual(expectedHash, suppliedHash)) throw new AppError('UNAUTHORIZED', 'Authorization is required.', 401);
 }
 
-function enforceUploadRate(clientKey: string): void {
+function enforceUploadRate(key: string, perMinute: number): void {
   const now = Date.now();
-  const current = (uploadAttempts.get(clientKey) ?? []).filter((time) => now - time < UPLOAD_WINDOW_MS);
-  if (current.length >= MAX_UPLOADS_PER_WINDOW) {
+  const current = (uploadAttempts.get(key) ?? []).filter((time) => now - time < UPLOAD_WINDOW_MS);
+  if (current.length >= perMinute) {
     throw new AppError('TOO_MANY_REQUESTS', 'Upload rate limit exceeded.', 429);
   }
   current.push(now);
-  uploadAttempts.set(clientKey, current);
+  uploadAttempts.set(key, current);
 }
 
 function parseRange(value: string, size: number): { start: number; end: number } {

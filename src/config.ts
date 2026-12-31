@@ -35,8 +35,7 @@ export const limits = Object.freeze({
   maxArchiveEntries: 5000,
   softMinFreeBytes: 15 * GIB,
   hardMinFreeBytes: 8 * GIB,
-  maxQueue: wholeNumber('MAX_QUEUE', 20),
-  maxOutstandingPerClient: 3,
+  maxQueue: wholeNumber('MAX_QUEUE', 100),
   maxRenderMinutes: 30,
   /** VIDEO_RETENTION_HOURS: how long finished renders keep their video, replay and log. */
   replayRetentionMs: RETENTION_MS,
@@ -62,6 +61,8 @@ export const settings = Object.freeze({
   mirrors: mirrorTemplates(env('BEATMAP_MIRRORS'), appConfig.mirrors.fallback, env('BEATMAP_MIRRORS_ONLY') === 'true'),
   /** Secret-ish (may hold credentials): never log it. Only beatmap mirror downloads use it. */
   mirrorProxy: parseProxyUrl(env('MIRROR_PROXY')),
+  /** PARALLEL_RENDERS: how many danser processes run at the same time. */
+  parallelRenders: Math.min(appConfig.queue.maxParallelRenders, Math.max(1, wholeNumber('PARALLEL_RENDERS', 1))),
   authToken: process.env.AUTH_TOKEN ?? '',
   /** Secret: never log it. Validate with parseWebhookUrl (webhook-url.ts); invalid values disable reporting. */
   reportWebhookUrl: env('REPORT_WEBHOOK_URL') ?? '',

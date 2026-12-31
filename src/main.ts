@@ -11,6 +11,7 @@ import { StorageManager } from './storage.js';
 import { RenderQueue } from './queue.js';
 import { createHttpServer } from './http.js';
 import { CoverStore } from './covers.js';
+import { ThumbStore } from './thumbs.js';
 import { startCleanupScheduler } from './cleanup.js';
 import { log } from './logger.js';
 import { encoderKind, type EncoderSetting } from './encoders.js';
@@ -102,8 +103,10 @@ const reporter = reportWebhookUrl ? new WebhookReporter({
     skipProbes: 'auto_report', focusRender, updateStatus: () => updater.checkLatest(),
   }),
 }) : undefined;
+const thumbs = new ThumbStore(path.join(paths.data, 'thumbs'), () => preflight.tools(), { ...appConfig.thumbs, maxImageBytes: appConfig.scene.maxImageBytes });
 const queue = new RenderQueue({
-  database, resolver, renderer, storage, reporter,
+  database, resolver, renderer, storage, reporter, parallel: settings.parallelRenders,
+  onMap: async (id, { osuFile }) => { if (osuFile) await thumbs.make(id, osuFile); },
   checkEncoder: async () => (await preflightState.refreshIfNeeded(true)).encoder,
 });
 for (const interrupted of database.recoverInterrupted()) {
@@ -120,7 +123,7 @@ const updater = new Updater({
 });
 const app = await createHttpServer({ database, queue, storage, preflight, preflightState, paths, reporter, updater, localSongs, plugins,
   scene: { findBeatmapFile, danserSettingsPath: paths.danserSettings },
-  covers: new CoverStore(path.join(paths.data, 'covers'), appConfig.covers) });
+  covers: new CoverStore(path.join(paths.data, 'covers'), appConfig.covers), thumbs });
 const cleanupTimer = startCleanupScheduler(database, paths, async () => {
   await storage.cleanupTemp();
   await storage.evictBeatmaps();
