@@ -85,6 +85,8 @@ textarea.field { min-height: 220px; resize: vertical; }
 .notices p { display: contents; }
 .problem { font-weight: 600; color: var(--color-warn); }
 .problem:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lang-box { position: relative; display: flex; align-items: center; min-width: 0; }
+.lang-box .icon { display: none; }
 .lang { min-height: 36px; padding: 6px 4px; border: 0; border-radius: var(--round); background: var(--color-bg); color: var(--color-second); font-weight: 600; cursor: pointer; }
 .lang:hover { color: var(--color-ink); }
 .update { position: absolute; top: calc(100% + 8px); left: var(--edge); width: min(100% - 2 * var(--edge), var(--panel)); max-height: calc(100dvh - 90px); overflow: auto; display: grid; gap: 14px; justify-items: start; padding: 22px; border-radius: 14px; background: var(--color-raised); }
@@ -115,7 +117,7 @@ details.group { display: block; }
 .entry { position: relative; border-radius: 12px; }
 .hit { display: grid; grid-template-columns: var(--thumb) minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 8px 8px; border-radius: 12px; }
 .entry:hover, .entry[data-current="true"] { background: var(--color-raised); }
-.thumb { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: var(--color-raised); }
+.thumb { position: relative; display: block; width: var(--thumb); height: calc(var(--thumb) * 9 / 16); overflow: hidden; border-radius: 7px; background: var(--color-raised); }
 .entry:is(:hover, [data-current="true"]) .thumb { background: var(--color-chosen); }
 .thumb canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .thumb i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--color-progress); }
@@ -176,9 +178,9 @@ body[data-dragging="true"] .screen { outline: 2px solid var(--color-ink); outlin
 
 /* settings */
 .settings .name { display: block; margin-bottom: 8px; color: var(--color-second); }
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 10px; background: var(--color-raised); }
-.seg label { position: relative; display: block; min-width: 0; cursor: pointer; }
-.seg span { display: flex; align-items: center; justify-content: center; height: 34px; padding: 0 4px; border-radius: 7px; font-weight: 550; line-height: 1.1; text-align: center; color: var(--color-second); }
+.seg { display: flex; padding: 3px; border-radius: 10px; background: var(--color-raised); }
+.seg label { position: relative; flex: 1 1 0; cursor: pointer; }
+.seg span { display: flex; align-items: center; justify-content: center; height: 34px; padding: 0 5px; border-radius: 7px; font-weight: 550; line-height: 1.1; text-align: center; color: var(--color-second); }
 .seg label:hover span { color: var(--color-ink); }
 .seg input:checked + span { background: var(--color-chosen); color: var(--color-ink); }
 .seg input:focus-visible + span { outline: 2px solid var(--color-ink); outline-offset: 1px; }
@@ -264,6 +266,8 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 
 @media (max-width: 1500px) {
   :root { --thumb: 88px; }
+  .seg { font-size: 14px; }
+  .seg label { flex-basis: auto; }
 }
 
 /* Less wide: the settings go under the render and open when they are asked for. */
@@ -279,12 +283,16 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 
 @media (max-width: 760px) {
   :root { --size-title: 21px; --top: 56px; --edge: 16px; }
-  .top { gap: 10px; }
-  .nav { gap: 18px; margin-right: 0; }
+  .top { gap: 6px; }
+  .nav { gap: 12px; margin-right: 0; }
   .notices:has(:not([hidden]):is(a, button)) { position: absolute; top: 100%; left: 0; right: 0; justify-content: space-between; padding: 8px var(--edge); background: var(--color-bg); }
   .top:has(.notices :is(a, button):not([hidden])) { margin-bottom: 52px; }
-  .lang { flex: 0 1 auto; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
-  .top .primary { width: 40px; min-height: 40px; padding: 0; }
+  /* The names of the languages have no room: the globe stands for them. */
+  .lang-box { flex: none; justify-content: center; width: 40px; height: 40px; margin-left: auto; color: var(--color-second); }
+  .lang-box .icon { display: block; width: 22px; height: 22px; }
+  .lang { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .lang-box:has(:focus-visible) { outline: 2px solid var(--color-ink); border-radius: var(--round); }
+  .top .primary { flex: none; width: 40px; min-height: 40px; padding: 0; }
   .top .primary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bench { flex-direction: column; height: auto; }
   .work { order: -1; flex: none; overflow: visible; }
@@ -304,6 +312,17 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
   #settingsOpen { margin: 12px var(--edge) 0; min-height: 42px; }
   .settings { padding: 20px var(--edge) 0; }
   .list { flex: none; padding: 12px 6px 32px; border: 0; overflow: visible; }
+  /* The skins stand in a row above the screen, not under the long list of parts. */
+  #view-skins :is(.work, .now) { display: contents; }
+  #view-skins .bench > *, #view-skins .now > * { margin-inline: var(--edge); }
+  #view-skins .screen { margin-top: 12px; }
+  #view-skins .parts { order: 1; padding-bottom: 32px; }
+  #view-skins .list { margin-inline: 0; padding: 14px 6px 0; }
+  #skinList { display: flex; overflow-x: auto; scrollbar-width: none; }
+  #skinList .entry { flex: none; width: 132px; }
+  #skinList .hit { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 6px; }
+  #skinList .thumb { width: 120px; height: 68px; }
+  #skinList .side { display: none; }
   .panel { padding: 16px var(--edge) calc(24px + env(safe-area-inset-bottom)); }
   .setting .range { flex-basis: 170px; }
 }
