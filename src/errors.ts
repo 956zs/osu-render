@@ -32,6 +32,11 @@ export function publicError(error: unknown): AppError {
     && (error as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
     return new AppError('REPLAY_TOO_LARGE', 'Replay file exceeds the 5 MiB limit.', 413);
   }
+  // Fastify refused the request itself, for example a body that is no JSON. Its own words stay inside.
+  const status = (error as { statusCode?: unknown } | null | undefined)?.statusCode;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    return new AppError('INVALID_REQUEST', 'The server could not read this request.', status);
+  }
   return new AppError('INTERNAL_ERROR', 'The render service encountered an internal error.', 500);
 }
 

@@ -14,7 +14,7 @@ import type { RenderQueue } from './queue.js';
 import type { StorageManager } from './storage.js';
 import { isPreflightReady, type PreflightService, type PreflightState } from './preflight.js';
 import type { Paths, RenderRow } from './types.js';
-import { parseRenderOptions, type RenderOptions } from './render-options.js';
+import { mergeOptions, parseRenderOptions, type RenderOptions } from './render-options.js';
 import { appConfig } from './app-config.js';
 import { collectDiagnostics, type DiagnosticsReport } from './diagnostics.js';
 import type { ReportTrigger } from './report-webhook.js';
@@ -223,39 +223,46 @@ async function createRender(request: FastifyRequest, dependencies: HttpDependenc
  */
 async function renderAgain(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
   const clientKey = clientKeyFor(request);
+  // Every one of them copies a replay, as an upload does.
+  enforceUploadRate(`replay ${clientKey}`, appConfig.queue.uploadsPerMinute);
   const earlier = ownRender(request, dependencies);
   if (!FINISHED.includes(earlier.status)) throw new AppError('RENDER_ACTIVE', 'This render has not ended yet.', 409);
   if (earlier.files_deleted_at || !await access(earlier.replay_path, constants.R_OK).then(() => true, () => false)) {
-    throw new AppError('REPLAY_GONE', 'The replay of this render was deleted. Upload the file again.', 410);
+    throw replayGone();
   }
   const encoder = await guardQueue(clientKey, dependencies);
   const options = await checkedOptions(bodyOptions(request) ?? parseRenderOptions(earlier.options_json), dependencies);
   const { id, replayPath } = await newReplay(dependencies);
   try {
     await copyFile(earlier.replay_path, replayPath, constants.COPYFILE_EXCL);
-    const started = await startRender({ id, replayPath, clientKey, encoder, options, fileName: earlier.file_name }, dependencies);
-    dependencies.database.markReplaced(earlier.id, id);
-    return started;
+    return await startRender({ id, replayPath, clientKey, encoder, options, fileName: earlier.file_name }, dependencies, earlier.id);
   } catch (error) {
     await rm(replayPath, { force: true });
+    if ((error as { code?: string }).code === 'ENOENT') throw replayGone();
     throw error;
   }
 }
 
+function replayGone(): AppError {
+  return new AppError('REPLAY_GONE', 'The replay of this render was deleted. Upload the file again.', 410);
+}
+
 /** Other settings for a render that has not started. Settings that are not sent stay as they are. */
 async function changeRender(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const changes = await checkedChanges(request, dependencies);
+  // From here on nothing waits: two changes of the same render at once are both kept.
   const row = ownRender(request, dependencies);
-  const options = await changedOptions(row, changesOf(request), dependencies);
+  const options = changedOptions(row, changes, dependencies);
   if (!dependencies.database.updateOptions(row.id, options)) throw new AppError('RENDER_ACTIVE', 'This render has already started.', 409);
   return { id: row.id, options };
 }
 
 /** The same for every waiting render of the client. */
 async function changeQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
-  const changes = changesOf(request);
+  const changes = await checkedChanges(request, dependencies);
   const { database } = dependencies;
-  const waiting = await Promise.all(database.waitingForClient(clientKeyFor(request))
-    .map(async (row) => ({ id: row.id, options: await changedOptions(row, changes, dependencies) })));
+  const waiting = database.waitingForClient(clientKeyFor(request))
+    .map((row) => ({ id: row.id, options: changedOptions(row, changes, dependencies) }));
   return { changed: waiting.filter(({ id, options }) => database.updateOptions(id, options)).length };
 }
 
@@ -266,14 +273,16 @@ async function cancelQueue(request: FastifyRequest, dependencies: HttpDependenci
   return { cancelled: waiting.length };
 }
 
-function changesOf(request: FastifyRequest): object {
+/** The settings a request changes. Whether the skin is installed is asked here, before a render is read. */
+async function checkedChanges(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
   const options = (request.body as { options?: unknown } | null | undefined)?.options;
   if (options === null || typeof options !== 'object' || Array.isArray(options)) throw new AppError('INVALID_OPTIONS', 'Send the settings as options.', 400);
+  if ('skin' in options) await requireSkin(parseRenderOptions(JSON.stringify({ skin: options.skin })).skin, dependencies);
   return options;
 }
 
-async function changedOptions(row: RenderRow, changes: object, dependencies: HttpDependencies): Promise<Readonly<RenderOptions>> {
-  return checkedOptions(parseRenderOptions(JSON.stringify({ ...parseRenderOptions(row.options_json), ...changes })), dependencies);
+function changedOptions(row: RenderRow, changes: object, dependencies: HttpDependencies): Readonly<RenderOptions> {
+  return withPlugins(parseRenderOptions(JSON.stringify(mergeOptions(parseRenderOptions(row.options_json), changes))), dependencies.plugins);
 }
 
 async function reorderQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
@@ -288,9 +297,7 @@ async function reorderQueue(request: FastifyRequest, dependencies: HttpDependenc
 /** Whether one more render may join the queue, and the encoder it will use. */
 async function guardQueue(clientKey: string, dependencies: HttpDependencies): Promise<string> {
   if (dependencies.updater?.applying) throw new AppError('RENDERER_UNAVAILABLE', 'The service is installing an update.', 503);
-  if (dependencies.database.activeCountForClient(clientKey) >= appConfig.queue.perClient) {
-    throw new AppError('QUEUE_FULL', 'This client already has too many outstanding jobs.', 429);
-  }
+  refuseWhenFull(clientKey, dependencies);
   const preflightResult = await dependencies.preflightState.refreshIfNeeded(
     !isPreflightReady(dependencies.preflightState.current()),
   );
@@ -298,8 +305,14 @@ async function guardQueue(clientKey: string, dependencies: HttpDependencies): Pr
     throw new AppError('RENDERER_UNAVAILABLE', 'Renderer is not ready.', 503);
   }
   await dependencies.storage.guardNewRender();
-  if (dependencies.database.activeCount() >= limits.maxQueue) throw new AppError('QUEUE_FULL', 'Render queue is full.', 429);
   return preflightResult.encoder;
+}
+
+function refuseWhenFull(clientKey: string, { database }: HttpDependencies): void {
+  if (database.activeCountForClient(clientKey) >= appConfig.queue.perClient) {
+    throw new AppError('QUEUE_FULL', 'This client already has too many outstanding jobs.', 429);
+  }
+  if (database.activeCount() >= limits.maxQueue) throw new AppError('QUEUE_FULL', 'Render queue is full.', 429);
 }
 
 /** The name of an uploaded replay as the list shows it. */
@@ -313,13 +326,19 @@ async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; 
   return { id, replayPath: path.join(dependencies.paths.replays, `${id}.osr`) };
 }
 
+/** `replaces`: the failed or cancelled render that this one takes the place of. */
 async function startRender(
   render: { id: string; replayPath: string; clientKey: string; encoder: string; options: Readonly<RenderOptions>; fileName?: string | null },
-  dependencies: HttpDependencies,
+  dependencies: HttpDependencies, replaces?: string,
 ): Promise<object> {
+  const { database } = dependencies;
   const metadata = await parseReplayFile(render.replayPath);
   if (metadata.playMode !== 0) throw new AppError('UNSUPPORTED_MODE', 'Only osu!standard replays are supported.', 400);
-  dependencies.database.createRender(render);
+  // Asked again: other requests may have come in since the first time, and from here on nothing waits.
+  refuseWhenFull(render.clientKey, dependencies);
+  if (replaces && database.getRender(replaces)?.replaced_by) throw new AppError('RENDER_ACTIVE', 'This render was already started again.', 409);
+  database.createRender(render);
+  if (replaces) database.markReplaced(replaces, render.id);
   await dependencies.queue.enqueue(render.id, metadata);
   return { id: render.id, status: 'resolving' };
 }
@@ -327,11 +346,14 @@ async function startRender(
 /** Settings a render can start with: known plugins, and a skin that is installed. */
 async function checkedOptions(wanted: Readonly<RenderOptions>, dependencies: HttpDependencies): Promise<Readonly<RenderOptions>> {
   const options = withPlugins(wanted, dependencies.plugins);
-  if (options.skin !== DEFAULT_SKIN
-    && !(await listSkins(skinsDirOf(dependencies), appConfig.skins.maxNameLength)).includes(options.skin)) {
+  await requireSkin(options.skin, dependencies);
+  return options;
+}
+
+async function requireSkin(name: string, dependencies: HttpDependencies): Promise<void> {
+  if (name !== DEFAULT_SKIN && !(await listSkins(skinsDirOf(dependencies), appConfig.skins.maxNameLength)).includes(name)) {
     throw new AppError('INVALID_OPTIONS', 'The selected skin is not installed on this server.', 400);
   }
-  return options;
 }
 
 /** `options` of a JSON body; undefined when it has none. */
@@ -440,6 +462,8 @@ async function getRender(request: FastifyRequest, _reply: FastifyReply, dependen
   const row = requireRender(dependencies.database.getRender(id));
   const available = videoAvailable(row);
   return {
+    // Whoever knows the address may look at a render; only the client it belongs to can do something with it.
+    own: row.client_key === clientKeyFor(request),
     ...serializeRender(row, dependencies.database.queuePosition(id)),
     ...liveStats(row, dependencies),
     previewUrl: available ? dependencies.previewSigner.url(row.id) : null,
@@ -472,8 +496,7 @@ async function getVideo(request: FastifyRequest, reply: FastifyReply, dependenci
 }
 
 async function cancelRender(request: FastifyRequest, _reply: FastifyReply, dependencies: HttpDependencies): Promise<object> {
-  const id = routeId(request);
-  requireRender(dependencies.database.getRender(id));
+  const { id } = ownRender(request, dependencies);
   await dependencies.queue.cancel(id);
   return { id, status: 'cancelled' };
 }

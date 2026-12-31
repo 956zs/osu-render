@@ -260,3 +260,92 @@ test('the name of an uploaded file is one short line without folders', () => {
   assert.equal(replayName(`${'x'.repeat(400)}.osr`)?.length, 255);
   for (const none of ['', '  ', 'folder/']) assert.equal(replayName(none), null);
 });
+
+test('starting renders again counts like uploads', async () => {
+  await withServer(async ({ send, add }) => {
+    const client = '10.3.3.3';
+    const running = await add('queued', client);
+    for (let count = 0; count < appConfig.queue.uploadsPerMinute; count += 1) {
+      assert.equal((await send('POST', `/api/renders/${running}/again`, undefined, client)).statusCode, 409);
+    }
+    const answer = await send('POST', `/api/renders/${running}/again`, undefined, client);
+    assert.deepEqual([answer.statusCode, codeOf(answer)], [429, 'TOO_MANY_REQUESTS']);
+  });
+});
+
+test('requests that come in together do not get past the limits or start a render twice', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const client = '10.4.4.4';
+    const twice = await add('failed', client);
+    const answers = await Promise.all([1, 2, 3].map(() => send('POST', `/api/renders/${twice}/again`, undefined, client)));
+    assert.deepEqual(answers.map(({ statusCode }) => statusCode).sort(), [200, 409, 409]);
+    assert.equal(database.activeCountForClient(client), 1);
+    assert.equal((await send('POST', `/api/renders/${twice}/again`, undefined, client)).statusCode, 409, 'also later');
+
+    const others = await Promise.all(Array.from({ length: 8 }, () => add('failed', client)));
+    for (let count = 1; count < appConfig.queue.perClient - 2; count += 1) {
+      database.createRender({ id: `r${count}`, replayPath: '/r.osr', clientKey: client, encoder: 'libx264' });
+    }
+    const last = await Promise.all(others.map((id) => send('POST', `/api/renders/${id}/again`, undefined, client)));
+    assert.equal(last.filter(({ statusCode }) => statusCode === 200).length, 2);
+    assert.equal(database.activeCountForClient(client), appConfig.queue.perClient);
+  });
+});
+
+test('two changes of a render at once are both kept, and so are the settings of plugins', async () => {
+  const plugins = { normalize: (input: object) => input, list: () => [], refresh: async () => undefined };
+  await withServer(async ({ send, add, database }) => {
+    const [id, other] = [await add('queued'), await add('queued')];
+    const options = (which = id) => JSON.parse(database.getRender(which)!.options_json) as RenderOptions;
+    await send('PATCH', `/api/renders/${id}`, { options: { skin: 'Cool', plugins: { keys: { enabled: true, size: 3 } } } });
+    await Promise.all([
+      send('PATCH', `/api/renders/${id}`, { options: { skin: 'Cool', backgroundDim: 70 } }),
+      send('PATCH', '/api/queue', { options: { skin: 'Cool', cursorSize: 20 } }),
+      send('PATCH', `/api/renders/${id}`, { options: { plugins: { keys: { size: 5 } } } }),
+    ]);
+    assert.deepEqual([options().skin, options().backgroundDim, options().cursorSize], ['Cool', 70, 20]);
+    assert.deepEqual(options().plugins, { keys: { enabled: true, size: 5 } });
+    assert.deepEqual([options(other).cursorSize, options(other).plugins], [20, {}]);
+    for (const bad of [{ plugins: 1 }, { plugins: { keys: 1 } }, { plugins: { '../x': {} } }, { skin: 'Gone' }, { skin: 5 }]) {
+      assert.equal(codeOf(await send('PATCH', `/api/renders/${id}`, { options: bad })), 'INVALID_OPTIONS', JSON.stringify(bad));
+      assert.equal(codeOf(await send('PATCH', '/api/queue', { options: bad })), 'INVALID_OPTIONS', JSON.stringify(bad));
+    }
+  }, { plugins } as unknown as Partial<HttpDependencies>);
+});
+
+test('a render can be looked at by everyone with its address, but only cancelled by the client it belongs to', async () => {
+  await withServer(async ({ send, add, cancelled }) => {
+    const id = await add('queued');
+    assert.equal((await send('GET', `/api/renders/${id}`)).json().own, true);
+    assert.equal((await send('GET', `/api/renders/${id}`, undefined, OTHER)).json().own, false);
+    assert.equal((await send('DELETE', `/api/renders/${id}`, undefined, OTHER)).statusCode, 404);
+    assert.deepEqual(cancelled, []);
+    assert.equal((await send('DELETE', `/api/renders/${id}`)).statusCode, 200);
+    assert.deepEqual(cancelled, [id]);
+  });
+});
+
+test('cleared renders do not push finished ones out of the list', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const done = await add('completed');
+    for (const status of ['failed', 'cancelled'] as const) database.markFilesDeleted(await add(status));
+    const kept = await add('cancelled');
+    const rows = (await send('GET', '/api/renders?limit=2')).json().renders as Array<{ id: string }>;
+    assert.deepEqual(rows.map((row) => row.id).sort(), [done, kept].sort());
+  });
+});
+
+test('a body that is no JSON is the fault of the request, and a replay that disappears is said to be gone', async () => {
+  let file = '';
+  await withServer(async ({ app, send, add, replay }) => {
+    const id = await add('queued');
+    for (const payload of ['{', '', '{"__proto__":{"a":1}}']) {
+      const answer = await app.inject({ method: 'PATCH', url: `/api/renders/${id}`, remoteAddress: ME, headers: { ...auth, 'content-type': 'application/json' }, payload });
+      assert.deepEqual([answer.statusCode, codeOf(answer)], [400, 'INVALID_REQUEST'], payload);
+    }
+    const failed = await add('failed');
+    file = replay(failed);
+    const answer = await send('POST', `/api/renders/${failed}/again`);
+    assert.deepEqual([answer.statusCode, codeOf(answer)], [410, 'REPLAY_GONE']);
+  }, { storage: { freeBytes: async () => 1024 ** 4, guardNewRender: async () => rm(file) } } as unknown as Partial<HttpDependencies>);
+});

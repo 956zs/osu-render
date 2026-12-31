@@ -327,11 +327,14 @@ export class RenderDatabase {
       WHERE id = ? AND status IN (${FINISHED_STATUSES}) AND files_deleted_at IS NULL`).run(now, now, id);
   }
 
-  /** Unfinished renders first, whatever the limit; then the newest. */
-  /** Unfinished renders in the order of the queue, then the others, the last one that ended first. */
+  /**
+   * Unfinished renders in the order of the queue, then the others, the last one that ended first. A failed or cancelled
+   * one without files is over: it would only take the place of videos that are still there.
+   */
   rendersForClient(clientKey: string, limit: number): RenderRow[] {
     if (!Number.isSafeInteger(limit) || limit <= 0) return [];
     return this.db.prepare(`SELECT * FROM renders WHERE client_key = ? AND replaced_by IS NULL
+      AND NOT (status IN ('failed','cancelled') AND files_deleted_at IS NOT NULL)
       ORDER BY status IN (${ACTIVE_STATUSES}) DESC, CASE WHEN status IN (${ACTIVE_STATUSES}) THEN sort_key END ASC,
       COALESCE(completed_at, created_at) DESC, sort_key ASC LIMIT ?`).all(clientKey, limit) as RenderRow[];
   }

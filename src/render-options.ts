@@ -195,6 +195,15 @@ const STRING_OPTIONS = ['resolution', 'skin', 'speedProfile'] as const;
 const ALLOWED_OPTIONS = new Set<keyof RenderOptions>([
   ...NUMERIC_OPTIONS, ...BOOLEAN_OPTIONS, ...STRING_OPTIONS, 'plugins',
 ]);
+/** `options` with some of them changed. Settings of a plugin that are not in `changes` stay as they are too. */
+export function mergeOptions(options: Readonly<RenderOptions>, changes: object): object {
+  const { plugins } = changes as { plugins?: unknown };
+  if (plugins === null || typeof plugins !== 'object' || Array.isArray(plugins)) return { ...options, ...changes };
+  const merged = Object.fromEntries(Object.entries(plugins).map(([id, values]) =>
+    [id, values !== null && typeof values === 'object' && !Array.isArray(values) ? { ...options.plugins[id], ...values } : values]));
+  return { ...options, ...changes, plugins: { ...options.plugins, ...merged } };
+}
+
 const MAX_PLUGINS = 20;
 const MAX_PLUGIN_OPTIONS = 21;
 const PLUGIN_OPTION_KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
