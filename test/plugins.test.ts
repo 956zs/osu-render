@@ -418,6 +418,31 @@ test('plugin CLI: when the new version cannot be put in place, the old one stays
   }
 });
 
+test('plugin CLI: an old version that cannot go back is named, and the next install clears it away', async () => {
+  const root = await tempDir('stuck');
+  const lines: string[] = [];
+  try {
+    const plugins = path.join(root, 'installed');
+    const source = (version: string, id = 'demo'): Promise<string> => writePlugin(path.join(root, version), id, `// ${version}`, { version });
+    assert.equal(await install(plugins, await source('1.0.0'), false, () => undefined), 0);
+    const other = path.join(plugins, `.previous-${'a'.repeat(36)}-my-demo`);
+    await mkdir(other);
+    const locked = async (from: string, to: string): Promise<void> => {
+      if (path.basename(to) === 'demo') throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      await rename(from, to);
+    };
+    assert.equal(await install(plugins, await source('2.0.0'), true, (line) => { lines.push(line); }, locked), 1);
+    const [left] = (await readdir(plugins)).filter((name) => name.endsWith('-demo') && !name.endsWith('my-demo'));
+    assert.ok(lines.some((line) => line.includes(path.join(plugins, left)) && line.includes('rename')), lines.join('\n'));
+    assert.match(lines.join('\n'), /install failed: EPERM/);
+    assert.equal(await readFile(path.join(plugins, left, 'index.mjs'), 'utf8'), '// 1.0.0');
+    assert.equal(await install(plugins, await source('3.0.0'), false, () => undefined), 0);
+    assert.deepEqual((await readdir(plugins)).sort(), [path.basename(other), 'demo'], 'what belongs to another plugin stays');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the example plugin in examples/plugins is valid and loads', async () => {
   const records = await loadPlugins(path.resolve('examples', 'plugins'), 'linux');
   const border = records.find((record) => record.manifest?.id === 'border');

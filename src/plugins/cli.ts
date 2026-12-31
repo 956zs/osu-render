@@ -75,7 +75,6 @@ export async function install(
 ): Promise<number> {
   await mkdir(dir, { recursive: true });
   const staging = path.join(dir, `.staging-${randomUUID()}`);
-  const previous = path.join(dir, `.previous-${randomUUID()}`);
   const leftovers = [staging];
   try {
     const info = await stat(source);
@@ -92,12 +91,14 @@ export async function install(
     const target = path.join(dir, manifest.id);
     const replaces = await exists(target);
     if (replaces && !force) throw new Error(`${manifest.id} is already installed; use --force to replace it`);
+    const previous = path.join(dir, `.previous-${randomUUID()}-${manifest.id}`);
     if (replaces) await move(target, previous);
     try { await move(root, target); } catch (error) {
-      if (replaces) await move(previous, target);
+      if (replaces) await move(previous, target).catch(() => { out(`the version that was installed is in ${previous}; rename that folder to ${manifest.id} to use it`); });
       throw error;
     }
-    leftovers.push(previous); // only now: until here it is the one version that works
+    // Only now: until here an earlier version may be the one that works.
+    leftovers.push(...await earlierVersions(dir, manifest.id));
     out(`installed ${manifest.id} ${manifest.version} into ${target}`);
     if (!supportsPlatform(manifest, process.platform)) out(`note: ${manifest.id} does not run on ${process.platform}`);
     out('restart osu-render to load it');
@@ -118,6 +119,11 @@ export async function remove(dir: string, id: string, out: (line: string) => voi
   await rm(target, { recursive: true, force: true });
   out(`removed ${id}; restart osu-render to unload it`);
   return 0;
+}
+
+/** What installs that were interrupted or could not clean up left of a plugin. */
+async function earlierVersions(dir: string, id: string): Promise<string[]> {
+  return (await readdir(dir)).filter((name) => /^\.previous-[0-9a-f-]{36}-(.+)$/.exec(name)?.[1] === id).map((name) => path.join(dir, name));
 }
 
 async function isFile(file: string): Promise<boolean> {
