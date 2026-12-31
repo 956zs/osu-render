@@ -38,7 +38,7 @@ const ISSUE_URL_PREFIX = 'https://github.com/';
 // The map is on the server's disk from here on, so its picture can be asked for.
 const MAPPED_STATUSES = ['queued', ...RUNNING_STATUSES, ...ENDED_STATUSES];
 // Problems with the replay itself: rendering the same file again can't help.
-const FILE_ERRORS = ['INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', 'BEATMAP_NOT_FOUND', 'INVALID_OPTIONS'];
+const FILE_ERRORS = ['INVALID_REPLAY', 'UNSUPPORTED_MODE', 'REPLAY_TOO_LARGE', 'INVALID_OPTIONS'];
 const ENCODER_FAMILIES = [[/_nvenc$/, 'nvenc'], [/_amf$/, 'amf'], [/_qsv$/, 'qsv'], [/^libx264$/, 'x264']];
 const I18N_ATTRIBUTES = ['placeholder', 'aria-label', 'title'];
 const PERCENT_RANGES = ['masterVolume', 'musicVolume', 'sampleVolume', 'backgroundDim', 'backgroundBlur', 'playfieldScale'];
@@ -1168,6 +1168,8 @@ function renderJob() {
 
   const value = status === 'completed' ? 100 : percent(item?.progress);
   progressBar.setAttribute('aria-valuenow', String(value));
+  // Without a map the bare line only says how far danser is.
+  progressBar.hidden = missing || (ended && !item.beatmap?.title);
   const said = missing ? '' : offline ? t('job.offline') : statusText(item ?? { status });
   const spoken = JSON.stringify([shownId, offline, status, currentLanguage]);
   if (spokenStatus !== spoken) { spokenStatus = spoken; jobStatus.textContent = said; }

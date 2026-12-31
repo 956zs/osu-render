@@ -250,6 +250,7 @@ test('a render that failed because of its file is not offered again', async () =
   const canRetry = pageFunction<(item: object) => boolean>(script, 'canRetry', { FILE_ERRORS: fileErrors });
   assert.equal(canRetry({ error: { code: 'RENDER_TIMEOUT' } }), true);
   assert.equal(canRetry({ error: null }), true, 'cancelled');
+  assert.equal(canRetry({ error: { code: 'BEATMAP_NOT_FOUND' } }), true, 'the map may be in the Songs folder by now');
   for (const code of ['INVALID_REPLAY', 'UNSUPPORTED_MODE']) assert.equal(canRetry({ error: { code } }), false, code);
   assert.equal(canRetry({ upload: { again: true }, error: { code: 'INVALID_REPLAY' } }), true, 'the upload knows');
   assert.equal(canRetry({ upload: { again: false } }), false);
