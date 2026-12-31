@@ -209,7 +209,8 @@ async function createRender(request: FastifyRequest, dependencies: HttpDependenc
   try {
     const { createWriteStream } = await import('node:fs');
     await pipeline(upload.file, createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }));
-    return await startRender({ id, replayPath, clientKey, encoder, options: await checkedOptions(renderOptionsFrom(upload.fields), dependencies) }, dependencies);
+    const options = await checkedOptions(renderOptionsFrom(upload.fields), dependencies);
+    return await startRender({ id, replayPath, clientKey, encoder, options, fileName: replayName(upload.filename) }, dependencies);
   } catch (error) {
     await rm(replayPath, { force: true });
     throw error;
@@ -232,7 +233,7 @@ async function renderAgain(request: FastifyRequest, dependencies: HttpDependenci
   const { id, replayPath } = await newReplay(dependencies);
   try {
     await copyFile(earlier.replay_path, replayPath, constants.COPYFILE_EXCL);
-    const started = await startRender({ id, replayPath, clientKey, encoder, options }, dependencies);
+    const started = await startRender({ id, replayPath, clientKey, encoder, options, fileName: earlier.file_name }, dependencies);
     dependencies.database.markReplaced(earlier.id, id);
     return started;
   } catch (error) {
@@ -301,6 +302,11 @@ async function guardQueue(clientKey: string, dependencies: HttpDependencies): Pr
   return preflightResult.encoder;
 }
 
+/** The name of an uploaded replay as the list shows it. */
+export function replayName(fileName: string): string | null {
+  return fileName.replace(/^.*[\\/]/, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 255) || null;
+}
+
 async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; replayPath: string }> {
   const id = randomUUID();
   await mkdir(dependencies.paths.replays, { recursive: true });
@@ -308,7 +314,8 @@ async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; 
 }
 
 async function startRender(
-  render: { id: string; replayPath: string; clientKey: string; encoder: string; options: Readonly<RenderOptions> }, dependencies: HttpDependencies,
+  render: { id: string; replayPath: string; clientKey: string; encoder: string; options: Readonly<RenderOptions>; fileName?: string | null },
+  dependencies: HttpDependencies,
 ): Promise<object> {
   const metadata = await parseReplayFile(render.replayPath);
   if (metadata.playMode !== 0) throw new AppError('UNSUPPORTED_MODE', 'Only osu!standard replays are supported.', 400);
@@ -659,7 +666,7 @@ async function videoBytes(row: RenderRow): Promise<number | null> {
 function serializeHistory(row: RenderRow): object {
   const deleted = filesDeleted(row);
   return {
-    id: row.id, status: row.status, progress: row.progress,
+    id: row.id, status: row.status, progress: row.progress, fileName: row.file_name ?? null,
     createdAt: row.created_at, completedAt: row.completed_at, expiresAt: row.expires_at,
     beatmap: row.beatmap_checksum || row.beatmap_title ? {
       id: row.beatmap_id, beatmapsetId: row.beatmapset_id,

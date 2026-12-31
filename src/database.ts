@@ -85,15 +85,16 @@ export class RenderDatabase {
     clientKey: string;
     encoder: string;
     options?: Readonly<RenderOptions>;
+    fileName?: string | null;
   }): void {
     const now = Date.now();
     const options = input.options ?? DEFAULT_RENDER_OPTIONS;
     const dimensions = RESOLUTION_DIMENSIONS[options.resolution];
     this.db.prepare(`INSERT INTO renders (
-      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json, sort_key
-    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?, MAX(?, (SELECT COALESCE(MAX(sort_key), 0) + 1 FROM renders)))`)
+      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json, file_name, sort_key
+    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?, ?, MAX(?, (SELECT COALESCE(MAX(sort_key), 0) + 1 FROM renders)))`)
       .run(input.id, now, now, input.replayPath, input.clientKey, dimensions.width, dimensions.height,
-        input.encoder, JSON.stringify(options), now);
+        input.encoder, JSON.stringify(options), input.fileName ?? null, now);
   }
 
   private migrateSchema(): void {
@@ -104,7 +105,7 @@ export class RenderDatabase {
     this.addMissingColumns('renders', {
       beatmap_title: 'TEXT', beatmap_artist: 'TEXT', beatmap_version: 'TEXT', files_deleted_at: 'INTEGER',
       beatmap_creator: 'TEXT', beatmap_length: 'INTEGER', error_detail: 'TEXT', avg_speed: 'REAL',
-      sort_key: 'INTEGER', replaced_by: 'TEXT',
+      sort_key: 'INTEGER', replaced_by: 'TEXT', file_name: 'TEXT',
     });
     this.db.exec('UPDATE renders SET sort_key = created_at WHERE sort_key IS NULL');
     this.addMissingColumns('beatmaps', { title: 'TEXT', artist: 'TEXT', version: 'TEXT', creator: 'TEXT', length: 'INTEGER' });

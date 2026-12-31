@@ -71,6 +71,8 @@ export interface RenderRow {
   sort_key?: number | null;
   /** Id of the render that was started from this failed or cancelled one; the list shows only the new one. */
   replaced_by?: string | null;
+  /** Name of the uploaded replay: what the list shows until the map is known, or when it cannot be found. */
+  file_name?: string | null;
 }
 
 export interface BeatmapRow {

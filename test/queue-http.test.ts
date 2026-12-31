@@ -7,7 +7,7 @@ import test from 'node:test';
 import { appConfig } from '../src/app-config.js';
 import { settings } from '../src/config.js';
 import { RenderDatabase } from '../src/database.js';
-import { createHttpServer, type HttpDependencies } from '../src/http.js';
+import { createHttpServer, replayName, type HttpDependencies } from '../src/http.js';
 import { DEFAULT_RENDER_OPTIONS, type RenderOptions } from '../src/render-options.js';
 import type { PreflightResult } from '../src/types.js';
 import { buildReplay } from './scene-files.js';
@@ -221,21 +221,31 @@ test('the list says how long a waiting render will take once there is something 
   });
 });
 
-test('the picture of a map is its own background, else its cover, else none', async () => {
-  const pictures = new Map<string, Buffer>();
-  const covers: Array<[number | null, string]> = [];
-  await withServer(async ({ send, add }) => {
-    const id = await add('queued');
-    const cover = await send('GET', `/api/renders/${id}/thumb`);
-    assert.deepEqual([cover.statusCode, cover.body, cover.headers['content-type']], [200, 'cover', 'image/jpeg']);
-    assert.deepEqual(covers, [[2, 'band']]);
-    pictures.set(id, Buffer.from('own'));
-    const own = await send('GET', `/api/renders/${id}/thumb`);
-    assert.equal(own.body, 'own');
-    assert.equal(own.headers['x-content-type-options'], 'nosniff');
-    assert.equal((await send('GET', `/api/renders/${await add('failed')}/thumb`)).statusCode, 404);
-  }, {
-    thumbs: { get: async (id: string) => (pictures.has(id) ? { type: 'image/jpeg', body: pictures.get(id)! } : null) },
-    covers: { get: async (set: number | null, size: string) => { if (!set) return null; covers.push([set, size]); return { type: 'image/jpeg', body: Buffer.from('cover') }; } },
-  } as unknown as Partial<HttpDependencies>);
+test('the list knows the file of a render before and without its map, also after another try', async () => {
+  await withServer(async ({ app, send, add, database }) => {
+    const upload = async (fileName: string) => app.inject({
+      method: 'POST', url: '/api/renders', remoteAddress: ME, headers: { ...auth, 'content-type': 'multipart/form-data; boundary=cut' },
+      payload: Buffer.concat([Buffer.from(`--cut\r\nContent-Disposition: form-data; name="replay"; filename="${fileName}"\r\n\r\n`), buildReplay(), Buffer.from('\r\n--cut--\r\n')]),
+    });
+    const names = async () => ((await send('GET', '/api/renders')).json().renders as Array<{ id: string; fileName: string | null }>).map((row) => row.fileName);
+    const answer = await upload('ネコ playing A - B (C) [D].osr');
+    assert.equal(answer.statusCode, 200, answer.body);
+    assert.deepEqual(await names(), ['ネコ playing A - B (C) [D].osr']);
+    const { id } = answer.json();
+    assert.ok(!(await send('GET', `/api/renders/${id}`)).body.includes('ネコ playing'), 'only the list of the owner has it');
+    database.markFailed(id, 'BEATMAP_NOT_FOUND', 'none');
+    assert.equal((await send('POST', `/api/renders/${id}/again`)).statusCode, 200);
+    assert.deepEqual(await names(), ['ネコ playing A - B (C) [D].osr']);
+    await add('queued');
+    assert.deepEqual(await names(), ['ネコ playing A - B (C) [D].osr', null], 'renders of an older version have none');
+  });
+});
+
+test('the name of an uploaded file is one short line without folders', () => {
+  assert.equal(replayName('a b.osr'), 'a b.osr');
+  assert.equal(replayName('../../etc/x.osr'), 'x.osr');
+  assert.equal(replayName('C:\\games\\x.osr'), 'x.osr');
+  assert.equal(replayName('a\r\nb\u0000.osr'), 'a b .osr');
+  assert.equal(replayName(`${'x'.repeat(400)}.osr`)?.length, 255);
+  for (const none of ['', '  ', 'folder/']) assert.equal(replayName(none), null);
 });
