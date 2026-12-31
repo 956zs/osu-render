@@ -36,12 +36,17 @@ const FULL_LINES = 1080;
 /** Smallest playfield, in screen pixels per osu! pixel: a very low window has no room left between the words. */
 const MIN_SCALE = 0.2;
 const STRIP_TAIL_MS = 1000;
+/** The song as bars: how many objects each part of it has, in the colour of its combo. */
+const BAR_WIDTH = 3;
+const BAR_STEP = 5;
 /** An empty playfield longer than this is a break. */
 const BREAK_MS = 900;
 
 const WHITE = '#ffffff';
 const BLACK = '#000000';
-const STRIP_REST = '#5c5c5c';
+const STRIP_REST = '#34363e';
+/** Combo colours darker than this are lightened in the strip: it stands on the dark page, not on a picture. */
+const STRIP_LIGHT = 120;
 const FOLLOW_CIRCLE = '#ffb224';
 // osu!'s own combo colours, for maps and skins that bring none.
 const DEFAULT_COLORS = ['#ffc000', '#00ca00', '#127cff', '#f21839'];
@@ -67,6 +72,24 @@ export function songSpan(scene, videoMs = 0) {
   const lastEnd = objects.reduce((latest, object) => Math.max(latest, object.end), start);
   const end = timeline && videoMs > 0 ? songTime(timeline, videoMs) : lastEnd + STRIP_TAIL_MS;
   return { start, end: Math.max(end, start + 1) };
+}
+/** `#rrggbb` with so much white that its brightness (0 to 255) is at least `least`; other colours stay as they are. */
+export function lightened(color, least) {
+  if (!/^#[\da-f]{6}$/i.test(color)) return color;
+  const parts = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+  const bright = parts[0] * 0.299 + parts[1] * 0.587 + parts[2] * 0.114;
+  if (bright >= least) return color;
+  const white = (least - bright) / (255 - bright);
+  return `#${parts.map((part) => Math.round(part + (255 - part) * white).toString(16).padStart(2, '0')).join('')}`;
+}
+/** `count` equal parts of the song: how many objects begin in each, and the combo of the last one so far. */
+export function stripBars(objects, { start, end }, count) {
+  const bars = Array.from({ length: Math.max(1, count) }, () => ({ count: 0, combo: 0 }));
+  for (const object of objects) {
+    const bar = bars[clamp(Math.floor((object.t - start) / (end - start) * bars.length), 0, bars.length - 1)];
+    bar.count += 1; bar.combo = object.combo;
+  }
+  return bars;
 }
 export function songTime(timeline, videoMs) {
   const running = Math.max(0, videoMs - timeline.prerollMs);
@@ -672,7 +695,7 @@ export class Stage {
   }
 }
 
-/** Every circle and slider of a song: across is time, up is the height on the playfield; coloured as far as `share`. */
+/** A song as bars: across is time, up is how many circles and sliders there are; in the colours of the combos as far as `share`. */
 export class Strip {
   constructor(canvas, { marker = true } = {}) {
     this.canvas = canvas; this.marker = marker; this.scene = null; this.share = 0; this.span = null; this.colors = DEFAULT_COLORS;
@@ -697,22 +720,20 @@ export class Strip {
   layer(width, height, density, colors) {
     const canvas = canvasOf(width * density, height * density);
     const g = canvas.getContext('2d');
-    g.scale(density, density); g.lineCap = 'round';
+    g.scale(density, density);
     if (!this.scene?.objects.length) {
       // No map to show: the bare line.
-      g.fillStyle = colors ? WHITE : STRIP_REST; g.fillRect(0, height - 24, width, 3);
+      g.fillStyle = colors ? WHITE : STRIP_REST; g.fillRect(0, height - BAR_WIDTH, width, BAR_WIDTH);
       return canvas;
     }
-    const dot = clamp(width / this.scene.objects.length * 0.9, 1.2, 2.6);
-    const inset = dot + 3;
-    const y = (value) => inset + clamp(value / PLAYFIELD_HEIGHT, 0, 1) * (height - inset * 2);
-    const x = (time) => (time - this.span.start) / (this.span.end - this.span.start) * width;
-    for (const object of this.scene.objects) {
-      const color = colors ? colors[object.combo % colors.length] : STRIP_REST;
-      const left = x(object.t);
-      if (object.kind === 'circle') { g.fillStyle = color; g.beginPath(); g.arc(left, y(object.y), dot, 0, TAU); g.fill(); continue; }
-      g.strokeStyle = color; g.lineWidth = dot * 1.9; g.beginPath(); g.moveTo(left, y(object.y)); g.lineTo(Math.max(left + dot * 2, x(object.end)), y(object.y)); g.stroke();
-    }
+    const bars = stripBars(this.scene.objects, this.span, Math.floor(width / BAR_STEP));
+    const most = Math.max(...bars.map((bar) => bar.count));
+    const light = colors?.map((color) => lightened(color, STRIP_LIGHT));
+    bars.forEach(({ count, combo }, index) => {
+      const tall = Math.max(BAR_WIDTH, count / most * height);
+      g.fillStyle = light ? light[combo % light.length] : STRIP_REST;
+      g.fillRect(index * BAR_STEP, height - tall, BAR_WIDTH, tall);
+    });
     return canvas;
   }
 

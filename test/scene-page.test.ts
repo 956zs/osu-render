@@ -8,6 +8,8 @@ interface ScenePage {
   BUILT_IN_SKIN: { colors: string[] };
   mix(from: string, to: string, share: number): string;
   comboColors(scene: Scene | null, skin: { colors: string[] }, options: object): string[];
+  lightened(color: string, least: number): string;
+  stripBars(objects: Array<{ t: number; combo: number }>, span: { start: number; end: number }, count: number): Array<{ count: number; combo: number }>;
   songSpan(scene: Scene, videoMs?: number): { start: number; end: number };
   songTime(timeline: NonNullable<Scene['timeline']>, videoMs: number): number;
   bestMoment(scene: Scene): number;
@@ -121,4 +123,19 @@ test('a preview goes over breaks, not over short pauses', () => {
   assert.equal(page.skipBreak(map, 8000), 8000);
   assert.equal(page.skipBreak(map, 20000), 20000);
   assert.equal(page.skipBreak(scene([]), 5), 5);
+});
+
+test('the song is cut into equal parts with the number of their objects', () => {
+  const objects = [{ t: 0, combo: 0 }, { t: 10, combo: 0 }, { t: 55, combo: 1 }, { t: 99, combo: 2 }, { t: 100, combo: 3 }, { t: 900, combo: 4 }, { t: -5, combo: 5 }];
+  assert.deepEqual(page.stripBars(objects.slice(0, 5), { start: 0, end: 100 }, 4), [{ count: 2, combo: 0 }, { count: 0, combo: 0 }, { count: 1, combo: 1 }, { count: 2, combo: 3 }]);
+  assert.deepEqual(page.stripBars(objects.slice(5), { start: 0, end: 100 }, 2), [{ count: 1, combo: 5 }, { count: 1, combo: 4 }]);
+  assert.deepEqual(page.stripBars([], { start: 0, end: 1 }, 0), [{ count: 0, combo: 0 }]);
+});
+
+test('dark combo colours get lighter, light ones and other values stay', () => {
+  assert.equal(page.lightened('#000000', 120), '#787878');
+  assert.equal(page.lightened('#ffc000', 120), '#ffc000');
+  assert.match(page.lightened('#7a1f2b', 120), /^#[\da-f]{6}$/);
+  assert.notEqual(page.lightened('#7a1f2b', 120), '#7a1f2b');
+  assert.equal(page.lightened('red', 120), 'red');
 });
