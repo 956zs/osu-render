@@ -222,6 +222,8 @@
     "target": "Change the settings of",
     "one": "Only this one",
     "all": "All {count}",
+    "mixed": "Mixed",
+    "locked": "It's no longer waiting, so its settings can't be changed.",
     "started": "It has already started, so its settings stay as they were.",
     "notChanged": "Couldn't change the settings of the waiting renders. Try again."
   },

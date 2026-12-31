@@ -82,9 +82,43 @@ export function moved(ids, id, place) {
   return [...others.slice(0, at), id, ...others.slice(at)];
 }
 
-/** Settings of `after` that differ from `before`. */
-export function changesBetween(before, after) {
-  return Object.fromEntries(Object.entries(after).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before?.[key])));
+/** Settings of `after` that differ from `before`, for plugins the single settings too. Those named in `mixed` always differ. */
+export function changesBetween(before, after, mixed = new Set()) {
+  const changed = {};
+  for (const [key, value] of Object.entries(after)) if (key !== 'plugins' && (mixed.has(key) || value !== before?.[key])) changed[key] = value;
+  for (const [id, values] of Object.entries(after.plugins ?? {})) {
+    const different = Object.entries(values).filter(([key, value]) => mixed.has(`plugins.${id}.${key}`) || value !== before?.plugins?.[id]?.[key]);
+    if (different.length) changed.plugins = { ...changed.plugins, [id]: Object.fromEntries(different) };
+  }
+  return changed;
+}
+/** `options` after such changes. */
+export function withChanges(options, changes) {
+  if (!changes.plugins) return { ...options, ...changes };
+  const plugins = { ...options.plugins };
+  for (const [id, values] of Object.entries(changes.plugins)) plugins[id] = { ...plugins[id], ...values };
+  return { ...options, ...changes, plugins };
+}
+/** The settings that several renders share. Where they differ `options` has the value of `fallback` and `mixed` the name. */
+export function sharedOptions(list, fallback) {
+  const mixed = new Set();
+  const shared = (name, read) => {
+    const [first, ...others] = list.map(read);
+    if (others.some((value) => value !== first)) { mixed.add(name); return read(fallback); }
+    return first ?? read(fallback);
+  };
+  const options = {};
+  for (const key of Object.keys(fallback)) if (key !== 'plugins') options[key] = shared(key, (one) => one[key]);
+  options.plugins = {};
+  for (const [id, key] of pluginSettings([fallback, ...list])) {
+    options.plugins[id] = { ...options.plugins[id], [key]: shared(`plugins.${id}.${key}`, (one) => one.plugins?.[id]?.[key]) };
+  }
+  return { options, mixed };
+}
+/** Every [plugin, setting] that is in one of them, always in the same order. */
+function pluginSettings(list) {
+  const names = list.flatMap(({ plugins }) => Object.entries(plugins ?? {}).flatMap(([id, values]) => Object.keys(values).map((key) => `${id}.${key}`)));
+  return [...new Set(names)].sort().map((name) => name.split('.'));
 }
 
 /**

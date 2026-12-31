@@ -77,8 +77,9 @@ test('render options are collected from the data-option controls only', async ()
   assert.match(script, /const optionControls = \[\.\.\.document\.querySelectorAll\('\[data-option\]'\)\];/);
   const body = functionBody(script, 'renderOptions');
   assert.match(body, /for \(const control of optionControls\)/);
-  assert.match(body, /options\[key\] = control\.checked/);
-  assert.match(body, /if \(control\.checked\) options\[key\] = control\.value/);
+  const one = functionBody(script, 'optionOf');
+  assert.match(one, /'checkbox'\) return \{ \[key\]: control\.checked \}/);
+  assert.match(one, /'radio'\) return control\.checked \? \{ \[key\]: control\.value \} : \{\}/);
   assert.match(script, /form\.append\('options', JSON\.stringify\(options\)\)/);
   assert.match(script, /form\.append\('replay', file\)/);
 });

@@ -2,7 +2,7 @@
 // The queue stands on the left, the render on the screen in the middle, its settings on the right. What the picture
 // looks like is up to scene.js, how renders are grouped to queue.js; this file decides what is shown.
 import { Hands, practiceScene } from './practice.js';
-import { ENDED_STATUSES, RUNNING_STATUSES, UploadLine, WAITING_STATUSES, changesBetween, etaSeconds, followed, groupsOf, moved, namesOfFile, secondsLeft } from './queue.js';
+import { ENDED_STATUSES, RUNNING_STATUSES, UploadLine, WAITING_STATUSES, changesBetween, etaSeconds, followed, groupsOf, moved, namesOfFile, secondsLeft, sharedOptions, withChanges } from './queue.js';
 import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan } from './scene.js';
 import { skinParts } from './skin-parts.js';
 import { SkinSounds } from './skin-sounds.js';
@@ -51,6 +51,9 @@ const SKIN_SIGN_ELEMENTS = ['background', 'hitcircle', 'hitcircleoverlay', 'appr
 // The skins page shows a skin as it is, whatever is set for the next render.
 /** Twice as high as a row of the queue shows it. */
 const THUMB_HEIGHT = 120;
+const THUMB_TRIES = 5;
+/** Why one render cannot be started again while the others may. */
+const OWN_ERRORS = ['REPLAY_GONE', 'INVALID_OPTIONS', 'INVALID_REPLAY', 'RENDER_ACTIVE', 'NOT_FOUND'];
 const SKIN_SHOW = { useSkinColors: true, useSkinCursor: true, cursorSize: 12, backgroundDim: 45, backgroundBlur: 0, playfieldScale: 100, resolution: '1080p' };
 /** After this long without a move the pattern plays itself again; after a tap sooner. */
 const HAND_IDLE_MS = 6000;
@@ -140,6 +143,7 @@ const settingsTarget = $('#settingsTarget');
 const targetRadios = [...document.querySelectorAll('[name="target"]')];
 const targetAll = $('#targetAll');
 const settingsStatus = $('#settingsStatus');
+const settingsFields = $('#settingsFields');
 const skinSelect = $('#skin');
 const skinSign = $('#skinSign');
 const skinName = $('#skinName');
@@ -207,6 +211,7 @@ let changingToken = false;
 let items = null;
 let listLimit = LIST_LIMITS[0];
 let listTimer = null;
+let listDue = 0;
 let listProblem = null;
 // What went wrong with a button of the list, until the next one is pressed.
 let rowProblem = null;
@@ -235,8 +240,14 @@ let volumeBefore = null;
 
 // The settings of everything that waits and of the next replays.
 let nextOptions = DEFAULT_OPTIONS;
-// The waiting render whose own settings stand in the column; null: nextOptions.
+// The render whose own settings stand in the column; null: those of everything that waits, or nextOptions.
 let targetId = null;
+// What the column shows, and the names of the settings that the waiting renders do not agree on.
+let column = { options: DEFAULT_OPTIONS, mixed: new Set() };
+let columnKey = null;
+// Renders that are being started again.
+const restarting = new Set();
+let retryingAll = false;
 let pendingChange = null;
 let changeTimer = null;
 let settingsProblem = null;
@@ -298,8 +309,7 @@ token.value = storageGet(sessionStorage, TOKEN_STORAGE_KEY) ?? '';
 tokenField.addEventListener('submit', (event) => { event.preventDefault(); useToken(); });
 tokenChange.addEventListener('click', () => { changingToken = true; requireToken(); goTo('render'); token.select(); });
 for (const control of optionControls) {
-  control.addEventListener('input', () => { syncOutput(control); optionsChanged(); });
-  control.addEventListener('change', () => { syncOutput(control); optionsChanged(); });
+  for (const event of ['input', 'change']) control.addEventListener(event, () => { syncOutput(control); changeOptions(optionOf(control)); });
 }
 for (const choose of [addReplays, chooseReplays]) choose.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => { const files = [...fileInput.files]; fileInput.value = ''; addFiles(files); });
@@ -383,7 +393,8 @@ waitingRows.addEventListener('drop', (event) => {
   endDrag();
   moveTo(id, place);
 });
-waitingRows.addEventListener('dragend', endDrag);
+// The row may stand in another list by now: it starts to render while it is held.
+document.addEventListener('dragend', endDrag);
 waitingRows.addEventListener('keydown', (event) => {
   const step = event.altKey ? { ArrowUp: -1, ArrowDown: 1 }[event.key] : null;
   const id = event.target.closest('[data-movable="true"]')?.dataset.id;
@@ -498,7 +509,7 @@ function showRoute(moveFocus) {
   window.scrollTo({ top: 0 });
 }
 function hasFiles(event) {
-  return !draggedId && Boolean(event.dataTransfer?.types.includes('Files'));
+  return Boolean(event.dataTransfer?.types.includes('Files'));
 }
 function showDragging(dragging) {
   document.body.dataset.dragging = String(dragging);
@@ -655,25 +666,26 @@ function renderStrip(options) {
 // ---- render options, presets ----
 function renderOptions() {
   const options = {};
-  for (const control of optionControls) {
-    const key = control.dataset.option;
-    if (control.type === 'checkbox') options[key] = control.checked;
-    else if (control.type === 'radio') { if (control.checked) options[key] = control.value; }
-    else if (control.type === 'range' || control.dataset.type === 'number') options[key] = Number(control.value);
-    else options[key] = control.value;
-  }
+  for (const control of optionControls) Object.assign(options, optionOf(control));
   options.plugins = pluginOptions();
   return options;
 }
-/** Puts options into the controls and nothing else. */
-function fillControls(options) {
+/** What a control says: one option, or nothing when it is a radio button that is not chosen. */
+function optionOf(control) {
+  const key = control.dataset.option;
+  if (control.type === 'checkbox') return { [key]: control.checked };
+  if (control.type === 'radio') return control.checked ? { [key]: control.value } : {};
+  return { [key]: control.type === 'range' || control.dataset.type === 'number' ? Number(control.value) : control.value };
+}
+/** Puts options into the controls and nothing else. A control whose name is in `mixed` shows that there is not one value. */
+function fillControls(options, mixed = new Set()) {
   pluginValues = options.plugins && typeof options.plugins === 'object' && !Array.isArray(options.plugins) ? options.plugins : {};
   renderPlugins();
   for (const control of optionControls) {
     const key = control.dataset.option;
     const value = options[key];
     if (value === undefined) continue;
-    if (control.type === 'checkbox') control.checked = value === true;
+    if (control.type === 'checkbox') { control.checked = value === true; control.indeterminate = mixed.has(key); }
     else if (control.type === 'radio') control.checked = control.value === value;
     else if (control === skinSelect) listSkinChoices(value);
     else {
@@ -681,52 +693,76 @@ function fillControls(options) {
       // An unknown <select> value leaves nothing selected: fall back to the default.
       if (control.tagName === 'SELECT' && control.selectedIndex < 0) control.value = String(DEFAULT_OPTIONS[key]);
     }
-    syncOutput(control);
+    if (control.tagName === 'SELECT' && mixed.has(key)) control.selectedIndex = -1;
+    if (mixed.has(key)) showMixed(control); else syncOutput(control);
   }
   // A radio group with an unknown value would send no resolution at all.
   for (const [key, value] of Object.entries(DEFAULT_OPTIONS)) {
     const radios = optionControls.filter((control) => control.type === 'radio' && control.dataset.option === key);
-    if (radios.length && !radios.some((radio) => radio.checked)) radios.forEach((radio) => { radio.checked = radio.value === value; });
+    if (mixed.has(key)) for (const radio of radios) radio.checked = false;
+    else if (radios.length && !radios.some((radio) => radio.checked)) for (const radio of radios) radio.checked = radio.value === value;
   }
   syncBloomOverride(); drawSkinCard();
 }
 function chooseOptions(options) {
-  if (!options || typeof options !== 'object') return;
-  fillControls({ ...DEFAULT_OPTIONS, ...options }); optionsChanged();
+  if (!options || typeof options !== 'object' || settingsFields.disabled) return;
+  fillControls({ ...DEFAULT_OPTIONS, ...options }); changeOptions(renderOptions());
 }
 function syncOutput(control) {
   const output = document.querySelector(`#${control.id}Value`);
   if (output) output.value = `${control.value}${PERCENT_RANGES.includes(control.id) ? '%' : ''}`;
 }
+function showMixed(control) {
+  const output = document.querySelector(`#${control.id}Value`);
+  if (output) output.value = t('settings.mixed');
+}
 function syncBloomOverride() {
   // Profiles listed by /health (config speedProfiles.disableBloom) render without bloom whatever the toggle says.
-  const forced = Array.isArray(health?.bloomOffProfiles) && health.bloomOffProfiles.includes(renderOptions().speedProfile);
+  const forced = Array.isArray(health?.bloomOffProfiles) && health.bloomOffProfiles.includes(column.options.speedProfile) && !column.mixed.has('speedProfile');
   bloomToggle.disabled = forced;
   bloomOff.hidden = !forced;
 }
-/** The settings in the column belong to the one waiting render they were opened for, or to all that wait and come. */
-function targetOptions() {
-  return (targetId && findItem(targetId)?.options) || nextOptions;
+/** The settings in the column belong to the one render they were opened for, or to all that wait and come. */
+function columnOptions() {
+  const own = findItem(targetId)?.options;
+  const waiting = groupsOf(items ?? []).waiting.map((item) => item.options).filter(Boolean);
+  return sharedOptions((own ? [own] : waiting).map(withPluginDefaults), withPluginDefaults(nextOptions));
+}
+/** A render only knows the settings of plugins that were sent with it; one that is not there has its default. */
+function withPluginDefaults(options) {
+  const defaults = Object.fromEntries(plugins.map((plugin) =>
+    [plugin.id, Object.fromEntries([PLUGIN_SWITCH, ...(Array.isArray(plugin.options) ? plugin.options : [])].map((option) => [option.key, option.default]))]));
+  return withChanges({ ...options, plugins: defaults }, { plugins: options.plugins ?? {} });
+}
+/** Shows them, unless they are already there: whoever holds a control keeps it. */
+function syncColumn() {
+  column = columnOptions();
+  const key = JSON.stringify([column.options, [...column.mixed]]);
+  if (key === columnKey) return;
+  columnKey = key;
+  fillControls(column.options, column.mixed);
 }
 /** A control was used: only what it changed goes to the renders, their other settings stay as they are. */
-function optionsChanged() {
-  const wanted = renderOptions();
-  const changed = changesBetween(targetOptions(), wanted);
+function changeOptions(wanted) {
+  const changed = changesBetween(column.options, wanted, column.mixed);
   if (Object.keys(changed).length === 0) return;
-  syncBloomOverride();
-  if (targetId) findItem(targetId).options = wanted;
+  const item = findItem(targetId);
+  if (item) item.options = withChanges(item.options, changed);
   else {
-    nextOptions = wanted;
+    nextOptions = withChanges(nextOptions, changed);
     storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(nextOptions));
-    for (const item of groupsOf(items ?? []).waiting) item.options = { ...item.options, ...changed };
+    for (const waiting of groupsOf(items ?? []).waiting) waiting.options = withChanges(waiting.options, changed);
   }
+  // The controls show it already.
+  column = columnOptions();
+  columnKey = JSON.stringify([column.options, [...column.mixed]]);
   sendChange(targetId, changed);
-  if (activePreset && JSON.stringify(presets()[activePreset]) !== JSON.stringify(wanted)) { activePreset = null; renderPresets(); }
-  drawSkinCard(); syncOptions(); renderDetails();
+  if (activePreset && Object.keys(changesBetween(column.options, presets()[activePreset], column.mixed)).length) { activePreset = null; renderPresets(); }
+  syncBloomOverride(); drawSkinCard(); syncOptions(); renderDetails();
 }
 function sendChange(id, options) {
   if (pendingChange && pendingChange.id !== id) flushChange();
-  pendingChange = { id, options: { ...pendingChange?.options, ...options } };
+  pendingChange = { id, options: withChanges(pendingChange?.options ?? {}, options) };
   clearTimeout(changeTimer);
   changeTimer = setTimeout(flushChange, CHANGE_DELAY_MS);
 }
@@ -735,34 +771,56 @@ async function flushChange() {
   const change = pendingChange;
   pendingChange = null;
   if (!change || (!change.id && !groupsOf(items ?? []).waiting.length)) return;
-  const answer = await changeQueue(change.id ? `/api/renders/${change.id}` : '/api/queue', 'PATCH', { options: change.options });
-  settingsProblem = answer.ok ? null : answer.error?.code === 'RENDER_ACTIVE' ? { key: 'settings.started' } : { key: 'settings.notChanged' };
+  settingsAnswered(await changeQueue(change.id ? `/api/renders/${change.id}` : '/api/queue', 'PATCH', { options: change.options }));
+}
+/** A change that came too late, or not at all, is said under the settings. */
+function settingsAnswered({ ok, data, error }) {
+  const late = ok ? data?.changed === 0 : error?.code === 'RENDER_ACTIVE';
+  settingsProblem = late ? { key: 'settings.started' } : ok ? null : { key: 'settings.notChanged' };
   renderSettings();
 }
-/** Whose settings the column shows. Only a waiting render that somebody picked has settings of its own to change. */
+/**
+ * Whose settings the column shows. Only a waiting render that somebody picked has settings of its own to change. When it
+ * starts, the column does not pass on to the others by itself: a hand that is still on a control would change all of them.
+ */
 function syncTarget() {
   const item = findItem(pinnedId);
+  const isWaiting = WAITING_STATUSES.includes(item?.status);
   const several = groupsOf(items ?? []).waiting.length > 1;
-  const own = route === 'render' && several && WAITING_STATUSES.includes(item?.status);
+  const held = Boolean(item) && item.id === targetId && item.status !== 'cancelled';
+  const own = route === 'render' && (held || (several && isWaiting));
   settingsTarget.hidden = !own;
   const wanted = own && targetRadios.find((radio) => radio.checked).value === 'one' ? pinnedId : null;
-  if (wanted === targetId) return;
+  if (wanted !== targetId) {
+    if (pendingChange) flushChange();
+    targetId = wanted; settingsProblem = null;
+  }
+  lockSettings(targetId !== null && !isWaiting);
+  syncColumn();
+}
+function lockSettings(locked) {
+  if (settingsFields.disabled === locked) return;
+  const used = [drawer, presetsDialog].some((dialog) => dialog.open) || settingsFields.contains(document.activeElement);
+  settingsFields.disabled = locked;
+  if (!locked) return;
   if (pendingChange) flushChange();
-  targetId = wanted; settingsProblem = null;
-  fillControls(targetOptions());
+  drawer.close(); presetsDialog.close();
+  // Not on the choice: an arrow key that is still held would go on to the others.
+  if (used) settingsTitle.focus({ preventScroll: true });
 }
 function renderSettings() {
   const { waiting } = groupsOf(items ?? []);
   // With a choice under it the choice says which ones.
-  settingsTitle.textContent = !waiting.length ? t('settings.next') : settingsTarget.hidden ? t('settings.waiting', { count: waiting.length }) : t('settings.open');
-  targetAll.textContent = t('settings.all', { count: waiting.length });
-  settingsStatus.textContent = settingsProblem ? errorText(settingsProblem) : '';
+  settingsTitle.textContent = !settingsTarget.hidden ? t('settings.open') : waiting.length ? t('settings.waiting', { count: waiting.length }) : t('settings.next');
+  targetAll.textContent = waiting.length ? t('settings.all', { count: waiting.length }) : t('settings.next');
+  settingsStatus.textContent = settingsProblem ? errorText(settingsProblem) : settingsFields.disabled ? t('settings.locked') : '';
+  settingsStatus.dataset.tone = settingsProblem ? 'error' : '';
 }
 function restoreOptions() {
   const saved = storageJson(localStorage, LAST_OPTIONS_STORAGE_KEY);
   if (!saved || typeof saved !== 'object') return;
   nextOptions = { ...DEFAULT_OPTIONS, ...saved };
-  fillControls(nextOptions);
+  syncColumn();
 }
 function presets() {
   const stored = storageJson(localStorage, PRESETS_STORAGE_KEY);
@@ -790,7 +848,7 @@ function savePreset() {
   const name = presetName.value.trim().slice(0, presetName.maxLength);
   if (!name) { presetName.focus(); return; }
   const all = presets();
-  all[name] = renderOptions();
+  all[name] = column.options;
   if (!storageSet(localStorage, PRESETS_STORAGE_KEY, JSON.stringify(all))) { showPreset('presets.storageFailed', {}, 'error'); return; }
   activePreset = name; presetName.value = ''; renderPresets();
   showPreset('presets.saved', { name });
@@ -844,14 +902,14 @@ function renderAll() {
   if (route === 'render') syncPicture();
 }
 async function loadQueue() {
-  clearTimeout(listTimer);
+  clearTimeout(listTimer); listTimer = null;
   const seen = changes;
   let response = null;
   try { response = await api(`/api/renders?limit=${listLimit}`, { cache: 'no-store' }); } catch { /* said below */ }
   const data = response ? await readJson(response) : null;
   clearTimeout(listTimer);
   // Something was changed meanwhile: what the server said is older than what the page shows.
-  if (changing || pendingChange || seen !== changes) { listTimer = setTimeout(loadQueue, RUNNING_POLL_MS); return; }
+  if (changing || pendingChange || seen !== changes) { listTimer = null; loadQueueIn(RUNNING_POLL_MS); return; }
   const wasOffline = offline;
   offline = !response;
   if (response?.ok && Array.isArray(data?.renders)) {
@@ -865,7 +923,15 @@ async function loadQueue() {
   const { running, waiting } = groupsOf(items ?? []);
   const wait = offline || listProblem ? OFFLINE_POLL_MS : document.hidden ? HIDDEN_POLL_MS : running.length || waiting.some((item) => item.status !== 'queued') ? RUNNING_POLL_MS : WAITING_POLL_MS;
   const watching = visitor && ![...ENDED_STATUSES, 'missing'].includes(visitor.status);
-  if (offline || listProblem || running.length || waiting.length || watching) listTimer = setTimeout(loadQueue, wait);
+  listTimer = null;
+  if (offline || listProblem || running.length || waiting.length || watching) loadQueueIn(wait);
+}
+/** Asks for the list in a while. When it is due earlier anyway that stays: many small steps must not put it off for ever. */
+function loadQueueIn(delay) {
+  if (listTimer !== null && listDue <= Date.now() + delay) return;
+  clearTimeout(listTimer);
+  listDue = Date.now() + delay;
+  listTimer = setTimeout(loadQueue, delay);
 }
 /** A render that the address names and the list does not have: an old one, or one from another device. */
 async function loadVisitor() {
@@ -927,6 +993,8 @@ function renderQueue() {
     unfinished: [...uploads.failed.map(uploadRow), ...unfinished],
   };
   const known = new Set(Object.values(lists).flat().map((item) => item.id));
+  const focused = focusedRow();
+  if (draggedId && !waiting.some((item) => item.id === draggedId)) endDrag();
   for (const [id, row] of rows) if (!known.has(id)) { rows.delete(id); rowPictures.unobserve(row.thumb); }
   for (const [name, list] of Object.entries(lists)) {
     GROUPS[name].box.hidden = list.length === 0;
@@ -936,10 +1004,12 @@ function renderQueue() {
     if (entries.length !== box.children.length || entries.some((entry, index) => entry !== box.children[index])) box.replaceChildren(...entries);
   }
   queueList.hidden = known.size === 0;
+  if (focused && document.activeElement === document.body) returnFocus(focused);
   const seconds = secondsLeft({ running, waiting }, health?.parallelRenders);
   waitingTitle.textContent = seconds === null ? t('queue.waiting') : t('queue.waitingTime', { time: roughDuration(seconds) });
   cancelAll.hidden = lists.waiting.length < 2;
-  retryAll.hidden = lists.unfinished.filter(canRetry).length < 2;
+  retryAll.hidden = !retryingAll && lists.unfinished.filter(canRetry).length < 2;
+  retryAll.setAttribute('aria-disabled', String(retryingAll));
   const fresh = done.filter((item) => !downloaded.has(item.id));
   downloadAll.hidden = done.length < 2 || !fresh.length;
   downloadAll.textContent = t('queue.downloadAll', { count: fresh.length });
@@ -947,6 +1017,21 @@ function renderQueue() {
   queueStatus.textContent = offline && items ? t('job.offline') : errorText(listProblem ?? rowProblem);
   const progress = running.length ? percent(running[0].progress) : null;
   document.title = progress === null ? t('app.title', {}, 'osu! Render') : t('app.progress', { progress });
+}
+/** Where the keyboard is in the list. A row that moves to another list, or goes, takes the focus with it. */
+function focusedRow() {
+  const entry = document.activeElement?.closest?.('#queue .entry');
+  if (!entry) return null;
+  const ids = [...queueList.querySelectorAll('.entry')].map((other) => other.dataset.id);
+  const place = ids.indexOf(entry.dataset.id);
+  return { onAction: document.activeElement.classList.contains('act'), ids: [...ids.slice(place), ...ids.slice(0, place).reverse()] };
+}
+/** To the same row, else to the next one that is still there. */
+function returnFocus({ onAction, ids }) {
+  const row = ids.map((id) => rows.get(id)).find((one) => one && one.entry.offsetParent !== null);
+  // The row of a file is no link.
+  const target = row && (onAction || !row.link.href ? row.act ?? row.link : row.link);
+  target?.focus({ preventScroll: true });
 }
 /** A file on its way to the server looks like a render without a map. */
 function uploadRow(entry) {
@@ -980,6 +1065,8 @@ function queueRow(item, group) {
     row.act = act ? iconButton(act.icon, act.label, 'act', () => { rowProblem = null; rowAction(row.item, row.group)?.run(); }) : null;
     if (row.act) { row.act.dataset.group = group; entry.append(row.act); }
   }
+  // Not disabled: that would take the focus from the keyboard.
+  row.act?.setAttribute('aria-disabled', String(restarting.has(item.id)));
   return entry;
 }
 function newRow(item) {
@@ -999,10 +1086,17 @@ async function showThumb(thumb) {
   let small;
   try {
     const response = await api(`/api/renders/${thumb.dataset.id}/thumb`);
-    if (!response.ok) return;
+    // 404: there is no picture. Anything else may be over soon.
+    if (response.status === 404) return;
+    if (!response.ok) throw new Error('no answer');
     // The server sends the whole background: only what the row shows of it is kept.
     small = await createImageBitmap(await response.blob(), { resizeHeight: THUMB_HEIGHT, resizeQuality: 'high' });
-  } catch { return; }
+  } catch {
+    const tries = Number(thumb.dataset.tries ?? 0) + 1;
+    thumb.dataset.tries = String(tries);
+    if (tries < THUMB_TRIES) setTimeout(() => { if (thumb.isConnected) rowPictures.observe(thumb); }, tries * OFFLINE_POLL_MS);
+    return;
+  }
   const picture = document.createElement('canvas');
   picture.width = small.width; picture.height = small.height;
   picture.getContext('bitmaprenderer').transferFromImageBitmap(small);
@@ -1051,7 +1145,7 @@ async function sendReplay(file) {
   if (!response.ok || typeof data?.id !== 'string') return { error: data?.error ?? { key: 'job.uploadFailed' }, status: response.status };
   // The settings were changed while the file was sent.
   const late = changesBetween(options, nextOptions);
-  if (Object.keys(late).length) changeQueue(`/api/renders/${data.id}`, 'PATCH', { options: late });
+  if (Object.keys(late).length) changeQueue(`/api/renders/${data.id}`, 'PATCH', { options: late }).then(settingsAnswered);
   return { id: data.id };
 }
 function replaySent(id, entry, wanted) {
@@ -1059,8 +1153,7 @@ function replaySent(id, entry, wanted) {
   changes += 1;
   // It stands in the list right away; the next answer of the server fills it in.
   items = [...(items ?? []), { id, status: 'resolving', progress: 0, fileName: entry.name, options: nextOptions, createdAt: Date.now() }];
-  clearTimeout(listTimer);
-  listTimer = setTimeout(loadQueue, uploads.open.length > 1 ? RUNNING_POLL_MS : 0);
+  loadQueueIn(uploads.open.length > 1 ? RUNNING_POLL_MS : 0);
 }
 
 // ---- what can be done with renders ----
@@ -1076,19 +1169,51 @@ async function cancelWaiting() {
   renderAll();
   await change(null, '/api/queue', 'DELETE');
 }
-/** Once more: a failed one with its own settings, any other with those in the column. */
+/** Once more: a failed one with its own settings, any other with those of the next replays. Answers what went wrong. */
 async function renderAgain(id, options = null) {
-  const { ok, data } = await change(id, `/api/renders/${id}/again`, 'POST', options ? { options } : undefined);
-  if (!ok || typeof data?.id !== 'string') return;
-  if (pinnedId === id) { pinnedId = data.id; if (route === 'render') window.history.replaceState(null, '', `#/render/${data.id}`); }
-  loadQueue();
+  if (restarting.has(id)) return null;
+  restarting.add(id);
+  renderAll();
+  const { ok, data, error } = await change(id, `/api/renders/${id}/again`, 'POST', options ? { options } : undefined);
+  restarting.delete(id);
+  if (ok && typeof data?.id === 'string') startedAgain(id, data.id, options);
+  renderAll();
+  return error;
+}
+/** The new render stands in the list right away; one that failed or was cancelled gives it its place. */
+function startedAgain(id, newId, options) {
+  const old = findItem(id);
+  if (old && !findItem(newId)) {
+    items = [...items.filter((item) => item !== old || old.status === 'completed'), {
+      ...old, id: newId, status: 'resolving', progress: 0, error: null, options: options ?? old.options, queuePosition: null, estimateMs: null,
+      createdAt: Date.now(), completedAt: null, renderMs: null, avgSpeed: null, videoAvailable: false, previewUrl: null, videoBytes: null,
+    }];
+  }
+  if (pinnedId !== id) return;
+  pinnedId = newId; visitor = null;
+  if (route === 'render') window.history.replaceState(null, '', `#/render/${newId}`);
 }
 function retry(item) {
   if (item.upload) uploads.retry([item.upload]); else renderAgain(item.id);
 }
 async function retryUnfinished() {
+  if (retryingAll) return;
   uploads.retry(uploads.failed.filter((entry) => entry.again));
-  for (const item of groupsOf(items ?? []).unfinished.filter(canRetry)) await renderAgain(item.id);
+  retryingAll = true;
+  // The list is asked for once, when all of them are on their way.
+  changing += 1;
+  let problem = null;
+  for (const { id } of groupsOf(items ?? []).unfinished.filter(canRetry)) {
+    const error = await renderAgain(id);
+    problem ??= error;
+    // The others would hear the same.
+    if (error && !OWN_ERRORS.includes(error.code)) break;
+  }
+  retryingAll = false;
+  changing -= 1; changes += 1;
+  rowProblem = problem;
+  renderAll();
+  loadQueue();
 }
 async function removeUnfinished() {
   for (const { key } of uploads.failed) uploads.remove(key);
@@ -1184,13 +1309,16 @@ function renderJob() {
 
   const waiting = WAITING_STATUSES.includes(status);
   const place = movableIds().indexOf(shownId);
+  // A render of somebody else can only be watched and downloaded.
+  const own = Boolean(findItem(shownId)) || item?.own === true;
   downloadButton.hidden = !watchable;
-  cancelButton.hidden = !waiting && status !== 'rendering' && status !== 'finalizing';
+  cancelButton.hidden = !own || (!waiting && status !== 'rendering' && status !== 'finalizing');
   firstButton.hidden = !waiting || place < 1;
-  retryButton.hidden = status !== 'failed' || item.filesDeleted || !canRetry(item);
-  againButton.hidden = !(watchable || (status === 'cancelled' && !item.filesDeleted));
-  removeButton.hidden = !['failed', 'cancelled'].includes(status) || item.filesDeleted;
-  deleteButton.hidden = !watchable;
+  retryButton.hidden = !own || status !== 'failed' || item.filesDeleted || !canRetry(item);
+  againButton.hidden = !own || !(watchable || (status === 'cancelled' && !item.filesDeleted));
+  for (const button of [retryButton, againButton]) button.setAttribute('aria-disabled', String(restarting.has(shownId)));
+  removeButton.hidden = !own || !['failed', 'cancelled'].includes(status) || item.filesDeleted;
+  deleteButton.hidden = !own || !watchable;
   detailsOpen.hidden = !item || missing;
   if (detailsOpen.hidden) { jobDetails.hidden = true; detailsOpen.setAttribute('aria-expanded', 'false'); }
   jobLede.hidden = ended;
@@ -1376,7 +1504,7 @@ async function loadPlugins() {
     const data = await readJson(response);
     if (response.ok && Array.isArray(data?.plugins)) plugins = data.plugins.filter((plugin) => typeof plugin?.id === 'string');
   } catch { /* keep what is shown */ }
-  renderPlugins();
+  syncColumn(); renderPlugins();
 }
 // Manifest strings in the page language, then English, then the manifest's own text.
 function pluginText(plugin, pick, fallback) {
@@ -1396,8 +1524,8 @@ function pluginValue(plugin, option) {
 function setPluginValue(id, key, value) {
   pluginValues = { ...pluginValues, [id]: { ...pluginValues[id], [key]: value } };
   // The switch stands in two places.
-  for (const input of document.querySelectorAll(`[data-plugin="${CSS.escape(id)}"][data-plugin-key="${CSS.escape(key)}"]`)) if (input.type === 'checkbox') input.checked = value === true;
-  optionsChanged();
+  for (const input of document.querySelectorAll(`[data-plugin="${CSS.escape(id)}"][data-plugin-key="${CSS.escape(key)}"]`)) if (input.type === 'checkbox') { input.checked = value === true; input.indeterminate = false; }
+  changeOptions({ plugins: { [id]: { [key]: value } } });
 }
 function renderPlugins() {
   pluginsNone.hidden = plugins.length > 0;
@@ -1425,11 +1553,12 @@ function pluginControl(plugin, option, words = null) {
   name.textContent = words ?? (option.key === PLUGIN_ENABLED ? t('settings.plugins.enable')
     : pluginText(plugin, (s) => s.options?.[option.key]?.label, option.key));
   const value = pluginValue(plugin, option);
+  const mixed = column.mixed.has(`plugins.${plugin.id}.${option.key}`);
   let input;
   if (option.type === 'toggle') {
     label.className = 'setting switch';
     input = document.createElement('input');
-    input.type = 'checkbox'; input.className = 'tog-input'; input.checked = value;
+    input.type = 'checkbox'; input.className = 'tog-input'; input.checked = value; input.indeterminate = mixed;
     input.addEventListener('change', () => setPluginValue(plugin.id, option.key, input.checked));
     const knob = document.createElement('span'); knob.className = 'tog'; knob.setAttribute('aria-hidden', 'true');
     label.append(name, input, knob);
@@ -1443,7 +1572,7 @@ function pluginControl(plugin, option, words = null) {
       item.textContent = pluginText(plugin, (s) => s.options?.[option.key]?.values?.[choice], choice);
       return item;
     }));
-    input.value = value;
+    if (mixed) input.selectedIndex = -1; else input.value = value;
     input.addEventListener('change', () => setPluginValue(plugin.id, option.key, input.value));
     label.append(name, input);
   } else {
@@ -1454,7 +1583,7 @@ function pluginControl(plugin, option, words = null) {
     input.value = String(value);
     const output = document.createElement('output');
     const show = () => { output.value = `${input.value}${option.unit ?? ''}`; };
-    show();
+    if (mixed) output.value = t('settings.mixed'); else show();
     input.addEventListener('input', () => { show(); setPluginValue(plugin.id, option.key, Number(input.value)); });
     range.append(input, output);
     label.append(name, range);
@@ -1486,7 +1615,8 @@ async function loadSkins() {
     storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(nextOptions));
   }
   if (skinsLoaded && shownSkin && !skinNames.includes(shownSkin)) shownSkin = nextOptions.skin;
-  listSkinChoices(targetOptions().skin);
+  listSkinChoices(column.options.skin);
+  if (column.mixed.has('skin')) skinSelect.selectedIndex = -1;
   drawSkinCard(); renderSkins(); syncOptions();
 }
 /** Until the server has said which skins there are, the wanted one stands in the list as well. */
@@ -1502,11 +1632,14 @@ function listSkinChoices(wanted = 'default') {
 }
 function chooseSkin(name) {
   if (!name) return;
-  skinSelect.value = name; optionsChanged();
+  // Asked for by name, not with the control of a render that has started.
+  if (settingsFields.disabled) { targetRadios.find((radio) => radio.value === 'all').checked = true; syncTarget(); }
+  skinSelect.value = name; changeOptions({ skin: name });
 }
 async function drawSkinCard() {
   const name = skinSelect.value;
-  setText(skinName, skinLabel(name));
+  setText(skinName, name ? skinLabel(name) : t('settings.mixed'));
+  if (!name) { skinSign.getContext('2d').clearRect(0, 0, skinSign.width, skinSign.height); return; }
   await drawSign(skinSign, name, () => skinSelect.value === name);
 }
 /** A hit circle of the skin on the picture of its main menu. */
@@ -1884,7 +2017,12 @@ async function setLanguage(language) {
   const request = ++languageRequest;
   let loaded = await loadMessages(language);
   if (!loaded && language !== FALLBACK_LANGUAGE) loaded = await loadMessages(FALLBACK_LANGUAGE);
-  if (request !== languageRequest || !loaded) return; // superseded, or nothing loaded: keep the text already on screen
+  if (request !== languageRequest) return;
+  if (!loaded) {
+    // The text on the screen stays. Without any text there is no page, so it is asked for again.
+    if (messages) languageSelect.value = currentLanguage; else setTimeout(() => { if (request === languageRequest) setLanguage(language); }, OFFLINE_POLL_MS);
+    return;
+  }
   messages = loaded.messages;
   currentLanguage = loaded.language;
   document.documentElement.lang = loaded.language;

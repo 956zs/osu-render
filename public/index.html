@@ -157,12 +157,13 @@
 
           <button type="button" class="glass" id="settingsOpen" aria-expanded="false" aria-controls="settings"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg><span data-i18n="settings.open">Settings</span></button>
           <aside class="settings" id="settings" aria-labelledby="settingsTitle">
-            <h2 id="settingsTitle"></h2>
+            <h2 id="settingsTitle" tabindex="-1"></h2>
             <fieldset class="seg" id="settingsTarget" hidden>
               <legend class="sr-only" data-i18n="settings.target">Change the settings of</legend>
               <label><input type="radio" name="target" value="one" class="sr-only" checked><span data-i18n="settings.one">Only this one</span></label>
               <label><input type="radio" name="target" value="all" class="sr-only"><span id="targetAll"></span></label>
             </fieldset>
+            <fieldset class="fields" id="settingsFields">
             <label class="part skin" for="skin"><span class="name" data-i18n="settings.skin.select">Skin</span>
               <span class="sign"><canvas id="skinSign" aria-hidden="true"></canvas><span id="skinName" aria-hidden="true"></span><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
                 <select id="skin" data-option="skin"><option value="default" selected data-i18n="settings.skin.default">Default</option></select></span>
@@ -196,7 +197,8 @@
               <button type="button" id="moreSettings" class="glass" data-i18n="quick.more">All settings</button>
               <button type="button" id="presetsOpen" class="glass" data-i18n="presets.label">Presets</button>
             </div>
-            <p class="error" id="settingsStatus" role="status" aria-live="polite"></p>
+            </fieldset>
+            <p id="settingsStatus" role="status" aria-live="polite"></p>
           </aside>
         </div>
       </div>

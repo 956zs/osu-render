@@ -51,7 +51,7 @@ a { color: inherit; text-decoration: none; }
 h1 { font-size: var(--size-title); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
 h2 { font-size: var(--size-group); font-weight: 650; line-height: 1.35; }
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
-:focus:not(:focus-visible), h1:focus-visible { outline: 0; }
+:focus:not(:focus-visible), :is(h1, h2):focus-visible { outline: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon-sprite { position: absolute; width: 0; height: 0; }
 .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -196,6 +196,8 @@ body[data-dragging="true"] .screen { outline: 2px solid var(--color-ink); outlin
 .range input { flex: 1; min-width: 0; }
 .range output { min-width: 3.1em; text-align: right; }
 .settings .actions > * { flex: 1; }
+.fields { display: contents; }
+#settingsStatus:empty { display: none; }
 #settingsOpen { display: none; }
 
 input[type="range"] { appearance: none; height: 24px; margin: 0; background: none; cursor: pointer; }
@@ -208,8 +210,13 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .tog-input { position: absolute; right: 0; width: 40px; height: 24px; margin: 0; opacity: 0; cursor: pointer; }
 .tog-input:checked + .tog { background: var(--color-ink); }
 .tog-input:checked + .tog::after { transform: translateX(16px); background: var(--color-bg); }
+.tog-input:indeterminate + .tog::after { transform: translateX(8px); }
 .tog-input:focus-visible + .tog { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .tog-input:disabled + .tog { opacity: .4; }
+/* The picked render has started: all of its settings fade together. */
+.fields:disabled > * { opacity: .5; }
+.fields:disabled > * :is(button, input[type="range"], .tog) { opacity: 1; }
+.fields:disabled :is(label, input, select, button) { cursor: default; }
 .setting { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 42px; cursor: pointer; }
 .setting output { min-width: 3.1em; }
 .setting .range { flex: 0 0 210px; }
@@ -241,7 +248,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .parts dd { display: flex; align-items: center; gap: 6px; min-height: 150px; }
 .parts canvas { flex: 0 1 auto; min-width: 0; }
 #skinStatus:not(:empty) { margin-top: 12px; }
-#skinStatus[data-tone="error"], #diagStatus[data-tone="error"], #presetStatus[data-tone="error"] { color: var(--color-bad); }
+#skinStatus[data-tone="error"], #settingsStatus[data-tone="error"], #diagStatus[data-tone="error"], #presetStatus[data-tone="error"] { color: var(--color-bad); }
 #skinUse { min-width: 116px; }
 
 /* diagnostics */
@@ -279,7 +286,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
   #settingsOpen[aria-expanded="true"] .icon { rotate: 180deg; }
   #settingsOpen:not([aria-expanded="true"]) + .settings { display: none; }
   .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-items: start; overflow: visible; padding: 0 30px 40px; border: 0; }
-  .settings > :is(h2, .error) { grid-column: 1 / -1; }
+  .settings > :is(h2, #settingsStatus) { grid-column: 1 / -1; }
 }
 
 @media (max-width: 760px) {

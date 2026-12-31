@@ -14,7 +14,9 @@ interface QueuePage {
   secondsLeft(groups: Partial<Groups>, parallel?: number): number | null;
   moved(ids: string[], id: string, place: number): string[];
   namesOfFile(fileName: unknown): { title: string | null; version: string | null };
-  changesBetween(before: object | null, after: object): object;
+  changesBetween(before: object | null, after: object, mixed?: Set<string>): object;
+  withChanges(options: object, changes: object): object;
+  sharedOptions(list: object[], fallback: object): { options: object; mixed: Set<string> };
   UploadLine: new (options: { send(file: { name: string }): Promise<object>; onChange(): void; onSent(id: string, entry: Entry, wanted: boolean): void; retryMs?: number }) => Line;
 }
 // The page has no bundler: public/queue.js is imported here as the browser imports it.
@@ -68,9 +70,32 @@ test('one render moves, the others keep their order', () => {
 });
 
 test('only settings that changed are sent', () => {
-  assert.deepEqual(page.changesBetween({ a: 1, b: { x: 1 }, c: true }, { a: 1, b: { x: 2 }, c: true }), { b: { x: 2 } });
+  assert.deepEqual(page.changesBetween({ a: 1, b: 'x', c: true }, { a: 1, b: 'y', c: true }), { b: 'y' });
   assert.deepEqual(page.changesBetween({ a: 1 }, { a: 1 }), {});
   assert.deepEqual(page.changesBetween(null, { a: 1 }), { a: 1 });
+  assert.deepEqual(page.changesBetween({ a: 1, b: 2 }, { b: 2 }), {}, 'what a control does not say is no change');
+  assert.deepEqual(page.changesBetween({ a: 1, b: 2 }, { a: 1, b: 2 }, new Set(['a'])), { a: 1 }, 'the renders do not agree on it');
+  const keys = { enabled: true, size: 3 };
+  assert.deepEqual(page.changesBetween({ plugins: { keys } }, { plugins: { keys: { size: 3, enabled: true } } }), {}, 'the order does not matter');
+  assert.deepEqual(page.changesBetween({ plugins: { keys } }, { plugins: { keys: { ...keys, size: 5 } } }), { plugins: { keys: { size: 5 } } });
+  assert.deepEqual(page.changesBetween({ plugins: { keys } }, { plugins: { keys } }, new Set(['plugins.keys.size'])), { plugins: { keys: { size: 3 } } });
+});
+
+test('a change leaves the other settings alone, those of plugins too', () => {
+  const options = { a: 1, b: 2, plugins: { keys: { enabled: true, size: 3 } } };
+  assert.deepEqual(page.withChanges(options, { b: 5 }), { ...options, b: 5 });
+  assert.deepEqual(page.withChanges(options, { plugins: { keys: { size: 9 }, cam: { enabled: true } } }), { a: 1, b: 2, plugins: { keys: { enabled: true, size: 9 }, cam: { enabled: true } } });
+  assert.deepEqual(page.withChanges({}, { a: 1 }), { a: 1 });
+  assert.deepEqual(options.plugins, { keys: { enabled: true, size: 3 } });
+});
+
+test('several renders are shown with what they have in common', () => {
+  const next = { a: 1, b: 2, plugins: { keys: { size: 3 } } };
+  const [one, other] = [{ a: 7, b: 2, plugins: { keys: { size: 3 } } }, { a: 7, b: 5, plugins: { keys: { size: 4 } } }];
+  assert.deepEqual(page.sharedOptions([], next), { options: next, mixed: new Set() }, 'nothing waits');
+  assert.deepEqual(page.sharedOptions([one], next), { options: one, mixed: new Set() }, 'the only one that waits is shown as it is');
+  assert.deepEqual(page.sharedOptions([one, other], next), { options: { a: 7, b: 2, plugins: { keys: { size: 3 } } }, mixed: new Set(['b', 'plugins.keys.size']) });
+  assert.deepEqual(page.sharedOptions([{ a: 7 }], next).options, { ...next, a: 7 }, 'a setting that an older render does not have');
 });
 
 function uploads(answers: Record<string, Array<object | Error>>, retryMs = 5) {

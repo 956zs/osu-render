@@ -222,6 +222,8 @@
     "target": "Cambiar los ajustes de",
     "one": "Solo este",
     "all": "Los {count}",
+    "mixed": "Varios",
+    "locked": "Ya no está en espera, así que sus ajustes no se pueden cambiar.",
     "started": "Ya ha empezado, así que sus ajustes no cambian.",
     "notChanged": "No se pudieron cambiar los ajustes de los renders en espera. Inténtalo de nuevo."
   },
