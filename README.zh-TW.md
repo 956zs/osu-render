@@ -542,6 +542,7 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定，沒有送出的設定維持原樣。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
 | `POST /api/renders/:id/again` | 用同一個 replay 再渲染一次，會是新的任務：`{ "id", "status" }`。可以附上 JSON `{ "options": { … } }`，沒有的話沿用原本的設定。失敗或取消的任務會從列表換成新的那個。replay 已刪除時回傳錯誤 `REPLAY_GONE`（410）。 |
 | `PATCH /api/queue` | JSON `{ "options": { … } }`：把同樣的設定套用到你所有等待中的渲染，沒有送出的設定維持原樣。回傳 `{ "changed" }`。 |
+| `DELETE /api/queue` | 取消你所有等待中的渲染。回傳 `{ "cancelled" }`。 |
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`：你自己等待中渲染的順序。 |
 | `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
 | `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |

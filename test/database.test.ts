@@ -158,6 +158,7 @@ test('the list has unfinished renders first and leaves out what was started agai
     database.cancel('new');
     database.markReplaced('failed', 'new');
     database.markReplaced('old-waiting', 'new');
+    database.db.prepare("UPDATE renders SET completed_at = 1 WHERE id = 'cancelled'").run();
     assert.deepEqual(database.rendersForClient('k', 10).map((row) => row.id), ['old-waiting', 'new', 'cancelled']);
     assert.deepEqual(database.rendersForClient('k', 1).map((row) => row.id), ['old-waiting']);
     assert.equal(database.recentRenders(10).length, 4, 'diagnostics still see it');

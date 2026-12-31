@@ -331,7 +331,7 @@ export class RenderDatabase {
     if (!Number.isSafeInteger(limit) || limit <= 0) return [];
     return this.db.prepare(`SELECT * FROM renders WHERE client_key = ? AND replaced_by IS NULL
       ORDER BY status IN (${ACTIVE_STATUSES}) DESC, CASE WHEN status IN (${ACTIVE_STATUSES}) THEN sort_key END ASC,
-      COALESCE(completed_at, created_at) DESC, rowid DESC LIMIT ?`).all(clientKey, limit) as RenderRow[];
+      COALESCE(completed_at, created_at) DESC, sort_key ASC LIMIT ?`).all(clientKey, limit) as RenderRow[];
   }
 
   recentRenders(limit: number): RenderRow[] {

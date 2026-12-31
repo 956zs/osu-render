@@ -24,10 +24,11 @@ interface Bench {
   app: App;
   database: RenderDatabase;
   enqueued: string[];
+  cancelled: string[];
   /** A render with its replay on the disk; answers its id. */
   add(status: 'resolving' | 'queued' | 'rendering' | 'completed' | 'failed' | 'cancelled', client?: string): Promise<string>;
   replay(id: string): string;
-  send(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object, client?: string): Promise<Response>;
+  send(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object, client?: string): Promise<Response>;
 }
 
 async function withServer(run: (bench: Bench) => Promise<void>, extra: Partial<HttpDependencies> = {}): Promise<void> {
@@ -39,8 +40,9 @@ async function withServer(run: (bench: Bench) => Promise<void>, extra: Partial<H
   await writeFile(path.join(skins, 'Cool', 'skin.ini'), '');
   const database = new RenderDatabase(path.join(directory, 'render.db'));
   const enqueued: string[] = [];
+  const cancelled: string[] = [];
   const app = await createHttpServer({
-    database, queue: { enqueue: async (id: string) => { enqueued.push(id); } },
+    database, queue: { enqueue: async (id: string) => { enqueued.push(id); }, cancel: async (id: string) => { cancelled.push(id); database.cancel(id); } },
     storage: { freeBytes: async () => 1024 ** 4, guardNewRender: async () => undefined },
     preflight: {}, preflightState: { current: () => READY, refreshIfNeeded: async () => READY },
     paths: { replays, videos: directory, data: directory, logs: directory }, skinsDir: skins, ...extra,
@@ -48,7 +50,7 @@ async function withServer(run: (bench: Bench) => Promise<void>, extra: Partial<H
   const replay = (id: string): string => path.join(replays, `${id}.osr`);
   try {
     await run({
-      app, database, enqueued, replay,
+      app, database, enqueued, cancelled, replay,
       async add(status, client = ME) {
         const id = randomUUID();
         await writeFile(replay(id), buildReplay());
@@ -153,6 +155,19 @@ test('one change reaches every waiting render and leaves their other settings al
       assert.equal(codeOf(await send('PATCH', '/api/queue', bad)), 'INVALID_OPTIONS', JSON.stringify(bad));
     }
     assert.equal(database.getRender(one)?.height, 480);
+  });
+});
+
+test('cancelling the queue leaves the running render and other people alone, and goes from back to front', async () => {
+  await withServer(async ({ send, add, database, cancelled }) => {
+    const [running, first, second, foreign] = [await add('rendering'), await add('queued'), await add('resolving'), await add('queued', OTHER)];
+    const answer = await send('DELETE', '/api/queue');
+    assert.deepEqual([answer.statusCode, answer.json()], [200, { cancelled: 2 }]);
+    assert.deepEqual(cancelled, [second, first]);
+    assert.deepEqual([running, foreign].map((id) => database.getRender(id)?.status), ['rendering', 'queued']);
+    const list = (await send('GET', '/api/renders')).json().renders as Array<{ id: string }>;
+    assert.deepEqual(list.map((row) => row.id), [running, first, second], 'cancelled ones keep the order they had');
+    assert.deepEqual((await send('DELETE', '/api/queue')).json(), { cancelled: 0 });
   });
 });
 

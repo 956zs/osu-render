@@ -607,6 +607,7 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits; those that are not sent stay as they are. Error `RENDER_ACTIVE` (409) once it has started. |
 | `POST /api/renders/:id/again` | Renders the same replay once more, as a new job: `{ "id", "status" }`. JSON `{ "options": { … } }` is optional; without it the earlier settings are used. A failed or cancelled job leaves your list for the new one. Error `REPLAY_GONE` (410) when the replay was deleted. |
 | `PATCH /api/queue` | JSON `{ "options": { … } }`: the same settings for all of your waiting renders. Settings that are not sent stay as they are. Returns `{ "changed" }`. |
+| `DELETE /api/queue` | Cancels all of your waiting renders. Returns `{ "cancelled" }`. |
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: the order of your own waiting renders. |
 | `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
 | `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |

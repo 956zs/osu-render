@@ -631,6 +631,7 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: otros ajustes para tu propio render mientras espera; los que no envías se quedan como están. Error `RENDER_ACTIVE` (409) si ya empezó. |
 | `POST /api/renders/:id/again` | Renderiza otra vez el mismo replay como trabajo nuevo: `{ "id", "status" }`. El JSON `{ "options": { … } }` es opcional; sin él se usan los ajustes anteriores. Un trabajo fallido o cancelado deja su sitio en la lista al nuevo. Error `REPLAY_GONE` (410) si el replay se borró. |
 | `PATCH /api/queue` | JSON `{ "options": { … } }`: los mismos ajustes para todos tus renders en espera. Los que no envías se quedan como están. Devuelve `{ "changed" }`. |
+| `DELETE /api/queue` | Cancela todos tus renders en espera. Devuelve `{ "cancelled" }`. |
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: el orden de tus propios renders en espera. |
 | `GET /api/renders/:id/scene` | Los datos con los que la página dibuja un render: objetos, colores de combo y si hay fondo, `play` (puntuación, precisión, combo máximo y cursor del replay, o `null` si el replay ya no está) y `timeline` (dónde empieza el video en la canción). Error `SCENE_UNAVAILABLE` (404) si el servidor ya no tiene el mapa. |
 | `GET /api/renders/:id/background` | La imagen de fondo de ese mapa, o `SCENE_UNAVAILABLE` (404). |

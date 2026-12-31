@@ -47,6 +47,7 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/scene.js': ['scene.js', 'text/javascript; charset=utf-8'],
+  '/queue.js': ['queue.js', 'text/javascript; charset=utf-8'],
   '/practice.js': ['practice.js', 'text/javascript; charset=utf-8'],
   '/skin-parts.js': ['skin-parts.js', 'text/javascript; charset=utf-8'],
   '/skin-sounds.js': ['skin-sounds.js', 'text/javascript; charset=utf-8'],
@@ -193,6 +194,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.post('/api/renders/:id/again', async (request) => renderAgain(request, dependencies));
   app.put('/api/queue', async (request) => reorderQueue(request, dependencies));
   app.patch('/api/queue', async (request) => changeQueue(request, dependencies));
+  app.delete('/api/queue', async (request) => cancelQueue(request, dependencies));
   app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
@@ -257,6 +259,13 @@ async function changeQueue(request: FastifyRequest, dependencies: HttpDependenci
   const waiting = await Promise.all(database.waitingForClient(clientKeyFor(request))
     .map(async (row) => ({ id: row.id, options: await changedOptions(row, changes, dependencies) })));
   return { changed: waiting.filter(({ id, options }) => database.updateOptions(id, options)).length };
+}
+
+/** Cancels every waiting render of the client, the last one first: none of them starts while the others are cancelled. */
+async function cancelQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const waiting = dependencies.database.waitingForClient(clientKeyFor(request)).reverse();
+  for (const { id } of waiting) await dependencies.queue.cancel(id);
+  return { cancelled: waiting.length };
 }
 
 function changesOf(request: FastifyRequest): object {
