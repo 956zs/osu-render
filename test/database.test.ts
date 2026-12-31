@@ -123,6 +123,18 @@ test('renders uploaded in the same moment keep their order', async () => {
   });
 });
 
+test('the list follows the queue, then the last one that ended comes first', async () => {
+  await withDatabase((database) => {
+    for (const id of ['a', 'b', 'c', 'd', 'e']) { database.createRender({ id, replayPath: '/r.osr', clientKey: 'k', encoder: 'libx264' }); database.setStatus(id, 'queued'); }
+    database.reorder('k', ['e', 'a', 'b', 'c', 'd']);
+    database.cancel('d');
+    database.cancel('c');
+    database.db.prepare('UPDATE renders SET completed_at = CASE id WHEN \'c\' THEN 2 ELSE 1 END WHERE completed_at IS NOT NULL').run();
+    assert.deepEqual(database.rendersForClient('k', 10).map((row) => row.id), ['e', 'a', 'b', 'c', 'd']);
+    assert.deepEqual(database.waitingForClient('k').map((row) => row.id), ['e', 'a', 'b']);
+  });
+});
+
 test('settings change only while a render waits', async () => {
   await withDatabase((database) => {
     database.createRender({ id: 'a', replayPath: '/a.osr', clientKey: 'k', encoder: 'libx264' });

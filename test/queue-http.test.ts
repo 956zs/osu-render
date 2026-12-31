@@ -140,6 +140,22 @@ test('settings of a waiting render change, those of a started one do not', async
   });
 });
 
+test('one change reaches every waiting render and leaves their other settings alone', async () => {
+  await withServer(async ({ send, add, database }) => {
+    const [one, two] = [await add('queued'), await add('resolving')];
+    const [running, foreign] = [await add('rendering'), await add('queued', OTHER)];
+    await send('PATCH', `/api/renders/${one}`, { options: { backgroundDim: 77 } });
+    const answer = await send('PATCH', '/api/queue', { options: { resolution: '480p' } });
+    assert.deepEqual([answer.statusCode, answer.json()], [200, { changed: 2 }]);
+    assert.deepEqual([one, two, running, foreign].map((id) => database.getRender(id)?.height), [480, 480, 720, 720]);
+    assert.equal(JSON.parse(database.getRender(one)?.options_json ?? '{}').backgroundDim, 77);
+    for (const bad of [{}, { options: null }, { options: [] }, { options: 'x' }, { options: { resolution: '1p' } }, { options: { skin: 'Nope' } }]) {
+      assert.equal(codeOf(await send('PATCH', '/api/queue', bad)), 'INVALID_OPTIONS', JSON.stringify(bad));
+    }
+    assert.equal(database.getRender(one)?.height, 480);
+  });
+});
+
 test('the order of the queue is the one that was sent, and only good ids are taken', async () => {
   await withServer(async ({ send, add }) => {
     const ids = [await add('queued'), await add('queued'), await add('queued')];

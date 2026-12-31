@@ -140,6 +140,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
     ),
     reportWebhook: dependencies.reporter !== undefined,
     bloomOffProfiles: appConfig.speedProfiles.disableBloom,
+    parallelRenders: settings.parallelRenders,
   }));
   for (const [route, file] of pageFiles) {
     app.get(route, async (_request, reply) => reply.type(file.type).header('Cache-Control', 'no-cache')
@@ -191,6 +192,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.patch('/api/renders/:id', async (request) => changeRender(request, dependencies));
   app.post('/api/renders/:id/again', async (request) => renderAgain(request, dependencies));
   app.put('/api/queue', async (request) => reorderQueue(request, dependencies));
+  app.patch('/api/queue', async (request) => changeQueue(request, dependencies));
   app.get(VIDEO_ROUTE, async (request, reply) => getVideo(request, reply, deps));
   app.delete('/api/renders/:id', async (request, reply) => cancelRender(request, reply, dependencies));
   app.delete('/api/renders/:id/files', async (request) => deleteRenderFiles(request, dependencies));
@@ -240,14 +242,31 @@ async function renderAgain(request: FastifyRequest, dependencies: HttpDependenci
   }
 }
 
-/** Other settings for a render that has not started. */
+/** Other settings for a render that has not started. Settings that are not sent stay as they are. */
 async function changeRender(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
-  const { id } = ownRender(request, dependencies);
-  const wanted = bodyOptions(request);
-  if (!wanted) throw new AppError('INVALID_OPTIONS', 'Send the settings as options.', 400);
-  const options = await checkedOptions(wanted, dependencies);
-  if (!dependencies.database.updateOptions(id, options)) throw new AppError('RENDER_ACTIVE', 'This render has already started.', 409);
-  return { id, options };
+  const row = ownRender(request, dependencies);
+  const options = await changedOptions(row, changesOf(request), dependencies);
+  if (!dependencies.database.updateOptions(row.id, options)) throw new AppError('RENDER_ACTIVE', 'This render has already started.', 409);
+  return { id: row.id, options };
+}
+
+/** The same for every waiting render of the client. */
+async function changeQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const changes = changesOf(request);
+  const { database } = dependencies;
+  const waiting = await Promise.all(database.waitingForClient(clientKeyFor(request))
+    .map(async (row) => ({ id: row.id, options: await changedOptions(row, changes, dependencies) })));
+  return { changed: waiting.filter(({ id, options }) => database.updateOptions(id, options)).length };
+}
+
+function changesOf(request: FastifyRequest): object {
+  const options = (request.body as { options?: unknown } | null | undefined)?.options;
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) throw new AppError('INVALID_OPTIONS', 'Send the settings as options.', 400);
+  return options;
+}
+
+async function changedOptions(row: RenderRow, changes: object, dependencies: HttpDependencies): Promise<Readonly<RenderOptions>> {
+  return checkedOptions(parseRenderOptions(JSON.stringify({ ...parseRenderOptions(row.options_json), ...changes })), dependencies);
 }
 
 async function reorderQueue(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {

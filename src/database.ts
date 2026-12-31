@@ -149,6 +149,11 @@ export class RenderDatabase {
       WHERE id = ? AND status IN (${WAITING_STATUSES})`).run(JSON.stringify(options), width, height, Date.now(), id).changes === 1;
   }
 
+  waitingForClient(clientKey: string): RenderRow[] {
+    return this.db.prepare(`SELECT * FROM renders WHERE client_key = ? AND status IN (${WAITING_STATUSES}) ORDER BY sort_key ASC`)
+      .all(clientKey) as RenderRow[];
+  }
+
   /** The failed or cancelled render leaves the list for the one started from it; diagnostics still know it. */
   markReplaced(id: string, by: string): void {
     this.db.prepare("UPDATE renders SET replaced_by = ?, updated_at = ? WHERE id = ? AND status IN ('failed','cancelled')").run(by, Date.now(), id);
@@ -321,10 +326,12 @@ export class RenderDatabase {
   }
 
   /** Unfinished renders first, whatever the limit; then the newest. */
+  /** Unfinished renders in the order of the queue, then the others, the last one that ended first. */
   rendersForClient(clientKey: string, limit: number): RenderRow[] {
     if (!Number.isSafeInteger(limit) || limit <= 0) return [];
     return this.db.prepare(`SELECT * FROM renders WHERE client_key = ? AND replaced_by IS NULL
-      ORDER BY status IN (${ACTIVE_STATUSES}) DESC, created_at DESC, rowid DESC LIMIT ?`).all(clientKey, limit) as RenderRow[];
+      ORDER BY status IN (${ACTIVE_STATUSES}) DESC, CASE WHEN status IN (${ACTIVE_STATUSES}) THEN sort_key END ASC,
+      COALESCE(completed_at, created_at) DESC, rowid DESC LIMIT ?`).all(clientKey, limit) as RenderRow[];
   }
 
   recentRenders(limit: number): RenderRow[] {
