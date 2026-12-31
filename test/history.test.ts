@@ -69,7 +69,7 @@ test('older databases gain the history columns', async () => {
     const database = new RenderDatabase(file);
     const columns = (table: string): string[] => (database.db.pragma(`table_info(${table})`) as Array<{ name: string }>).map((column) => column.name);
     for (const name of ['options_json', 'beatmap_title', 'beatmap_artist', 'beatmap_version', 'files_deleted_at', 'beatmap_creator', 'beatmap_length',
-      'error_detail', 'avg_speed']) {
+      'error_detail', 'avg_speed', 'sort_key', 'replaced_by']) {
       assert.ok(columns('renders').includes(name), name);
     }
     for (const name of ['title', 'artist', 'version', 'creator', 'length']) assert.ok(columns('beatmaps').includes(name), name);

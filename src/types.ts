@@ -67,6 +67,10 @@ export interface RenderRow {
   error_detail?: string | null;
   /** Average render speed danser reported (1 = real time); completed renders only. */
   avg_speed?: number | null;
+  /** Place in the queue: lower renders first. */
+  sort_key?: number | null;
+  /** Id of the render that was started from this failed or cancelled one; the list shows only the new one. */
+  replaced_by?: string | null;
 }
 
 export interface BeatmapRow {

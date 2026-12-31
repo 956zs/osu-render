@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import type { BeatmapMetadata, BeatmapRow, JobStatus, RenderRow, ReplayMetadata } from './types.js';
 import { DEFAULT_RENDER_OPTIONS, RESOLUTION_DIMENSIONS, type RenderOptions } from './render-options.js';
 import { limits } from './config.js';
+import { modsRate } from './danser-timeline.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS renders (
@@ -57,7 +58,9 @@ CREATE INDEX IF NOT EXISTS local_beatmaps_path_idx ON local_beatmaps(osu_path);
 `;
 const FINISHED_STATUSES = "'completed','failed','cancelled'";
 
-const ACTIVE_STATUSES = "'uploaded','resolving','downloading','queued','rendering','finalizing'";
+/** Before danser: settings and order can still change. */
+const WAITING_STATUSES = "'uploaded','resolving','downloading','queued'";
+const ACTIVE_STATUSES = `${WAITING_STATUSES},'rendering','finalizing'`;
 
 export class RenderDatabase {
   readonly db: Database.Database;
@@ -87,10 +90,10 @@ export class RenderDatabase {
     const options = input.options ?? DEFAULT_RENDER_OPTIONS;
     const dimensions = RESOLUTION_DIMENSIONS[options.resolution];
     this.db.prepare(`INSERT INTO renders (
-      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json
-    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?)`)
+      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json, sort_key
+    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?, MAX(?, (SELECT COALESCE(MAX(sort_key), 0) + 1 FROM renders)))`)
       .run(input.id, now, now, input.replayPath, input.clientKey, dimensions.width, dimensions.height,
-        input.encoder, JSON.stringify(options));
+        input.encoder, JSON.stringify(options), now);
   }
 
   private migrateSchema(): void {
@@ -101,7 +104,9 @@ export class RenderDatabase {
     this.addMissingColumns('renders', {
       beatmap_title: 'TEXT', beatmap_artist: 'TEXT', beatmap_version: 'TEXT', files_deleted_at: 'INTEGER',
       beatmap_creator: 'TEXT', beatmap_length: 'INTEGER', error_detail: 'TEXT', avg_speed: 'REAL',
+      sort_key: 'INTEGER', replaced_by: 'TEXT',
     });
+    this.db.exec('UPDATE renders SET sort_key = created_at WHERE sort_key IS NULL');
     this.addMissingColumns('beatmaps', { title: 'TEXT', artist: 'TEXT', version: 'TEXT', creator: 'TEXT', length: 'INTEGER' });
   }
 
@@ -117,14 +122,46 @@ export class RenderDatabase {
   }
 
   listQueued(): RenderRow[] {
-    return this.db.prepare("SELECT * FROM renders WHERE status = 'queued' ORDER BY created_at ASC")
+    return this.db.prepare("SELECT * FROM renders WHERE status = 'queued' ORDER BY sort_key ASC")
       .all() as RenderRow[];
   }
 
+  /** The first render whose map is here. One that still waits for its map does not hold up the others. */
   nextQueued(): RenderRow | undefined {
-    const oldest = this.db.prepare(`SELECT * FROM renders WHERE status IN (${ACTIVE_STATUSES})
-      ORDER BY created_at ASC LIMIT 1`).get() as RenderRow | undefined;
-    return oldest?.status === 'queued' ? oldest : undefined;
+    return this.db.prepare("SELECT * FROM renders WHERE status = 'queued' ORDER BY sort_key ASC LIMIT 1").get() as RenderRow | undefined;
+  }
+
+  /** Puts the client's waiting renders in the order of `ids`. Places are only swapped among them; others keep theirs. */
+  reorder(clientKey: string, ids: readonly string[]): void {
+    const find = this.db.prepare(`SELECT id, sort_key FROM renders WHERE id = ? AND client_key = ? AND status IN (${WAITING_STATUSES})`);
+    const place = this.db.prepare('UPDATE renders SET sort_key = ? WHERE id = ?');
+    this.db.transaction(() => {
+      const rows = [...new Set(ids)].map((id) => find.get(id, clientKey) as { id: string; sort_key: number } | undefined).filter((row) => row !== undefined);
+      const places = rows.map((row) => row.sort_key).sort((left, right) => left - right);
+      rows.forEach((row, index) => place.run(places[index], row.id));
+    })();
+  }
+
+  /** Settings of a render that has not started. False when danser already works on it, or it has ended. */
+  updateOptions(id: string, options: Readonly<RenderOptions>): boolean {
+    const { width, height } = RESOLUTION_DIMENSIONS[options.resolution];
+    return this.db.prepare(`UPDATE renders SET options_json = ?, width = ?, height = ?, updated_at = ?
+      WHERE id = ? AND status IN (${WAITING_STATUSES})`).run(JSON.stringify(options), width, height, Date.now(), id).changes === 1;
+  }
+
+  /** The failed or cancelled render leaves the list for the one started from it; diagnostics still know it. */
+  markReplaced(id: string, by: string): void {
+    this.db.prepare("UPDATE renders SET replaced_by = ?, updated_at = ? WHERE id = ? AND status IN ('failed','cancelled')").run(by, Date.now(), id);
+  }
+
+  /** Seconds of rendering per second of play: the median of the last finished renders of this size and speed. */
+  renderRate(height: number, speedProfile: string, count: number): number | null {
+    const rows = this.db.prepare(`SELECT completed_at - started_at AS ms, beatmap_length AS length, mods FROM renders
+      WHERE status = 'completed' AND started_at IS NOT NULL AND beatmap_length > 0 AND height = ?
+      AND json_extract(options_json, '$.speedProfile') = ? ORDER BY completed_at DESC LIMIT ?`)
+      .all(height, speedProfile, count) as Array<{ ms: number; length: number; mods: string | null }>;
+    const rates = rows.map((row) => row.ms / 1000 / (row.length / modsRate(row.mods ?? ''))).sort((left, right) => left - right);
+    return rates.length ? rates[Math.floor(rates.length / 2)] : null;
   }
 
   queuedCount(): number {
@@ -205,14 +242,14 @@ export class RenderDatabase {
   /** Renders that have not started take over another encoder. */
   replaceEncoder(from: string, to: string): void {
     this.db.prepare(`UPDATE renders SET encoder = ?, updated_at = ?
-      WHERE encoder = ? AND status IN ('uploaded','resolving','downloading','queued')`).run(to, Date.now(), from);
+      WHERE encoder = ? AND status IN (${WAITING_STATUSES})`).run(to, Date.now(), from);
   }
 
   queuePosition(id: string): number | null {
     const current = this.getRender(id);
     if (!current || current.status !== 'queued') return null;
     const row = this.db.prepare(`SELECT COUNT(*) AS count FROM renders
-      WHERE status = 'queued' AND created_at < ?`).get(current.created_at) as { count: number };
+      WHERE status = 'queued' AND sort_key < ?`).get(current.sort_key) as { count: number };
     return row.count + 1;
   }
 
@@ -283,10 +320,11 @@ export class RenderDatabase {
       WHERE id = ? AND status IN (${FINISHED_STATUSES}) AND files_deleted_at IS NULL`).run(now, now, id);
   }
 
+  /** Unfinished renders first, whatever the limit; then the newest. */
   rendersForClient(clientKey: string, limit: number): RenderRow[] {
     if (!Number.isSafeInteger(limit) || limit <= 0) return [];
-    return this.db.prepare('SELECT * FROM renders WHERE client_key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
-      .all(clientKey, limit) as RenderRow[];
+    return this.db.prepare(`SELECT * FROM renders WHERE client_key = ? AND replaced_by IS NULL
+      ORDER BY status IN (${ACTIVE_STATUSES}) DESC, created_at DESC, rowid DESC LIMIT ?`).all(clientKey, limit) as RenderRow[];
   }
 
   recentRenders(limit: number): RenderRow[] {
