@@ -82,11 +82,12 @@ export function lightened(color, least) {
   const white = (least - bright) / (255 - bright);
   return `#${parts.map((part) => Math.round(part + (255 - part) * white).toString(16).padStart(2, '0')).join('')}`;
 }
-/** `count` equal parts of the song: how many objects begin in each, and the combo of the last one so far. */
+/** `count` equal parts of the video: how many objects begin in each, and the combo of the last one. What comes after a play that ended early is left out. */
 export function stripBars(objects, { start, end }, count) {
   const bars = Array.from({ length: Math.max(1, count) }, () => ({ count: 0, combo: 0 }));
   for (const object of objects) {
-    const bar = bars[clamp(Math.floor((object.t - start) / (end - start) * bars.length), 0, bars.length - 1)];
+    if (object.t < start || object.t > end) continue;
+    const bar = bars[Math.min(bars.length - 1, Math.floor((object.t - start) / (end - start) * bars.length))];
     bar.count += 1; bar.combo = object.combo;
   }
   return bars;
@@ -727,7 +728,7 @@ export class Strip {
       return canvas;
     }
     const bars = stripBars(this.scene.objects, this.span, Math.floor(width / BAR_STEP));
-    const most = Math.max(...bars.map((bar) => bar.count));
+    const most = Math.max(1, ...bars.map((bar) => bar.count));
     const light = colors?.map((color) => lightened(color, STRIP_LIGHT));
     bars.forEach(({ count, combo }, index) => {
       const tall = Math.max(BAR_WIDTH, count / most * height);

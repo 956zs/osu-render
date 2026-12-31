@@ -128,7 +128,7 @@ test('a preview goes over breaks, not over short pauses', () => {
 test('the song is cut into equal parts with the number of their objects', () => {
   const objects = [{ t: 0, combo: 0 }, { t: 10, combo: 0 }, { t: 55, combo: 1 }, { t: 99, combo: 2 }, { t: 100, combo: 3 }, { t: 900, combo: 4 }, { t: -5, combo: 5 }];
   assert.deepEqual(page.stripBars(objects.slice(0, 5), { start: 0, end: 100 }, 4), [{ count: 2, combo: 0 }, { count: 0, combo: 0 }, { count: 1, combo: 1 }, { count: 2, combo: 3 }]);
-  assert.deepEqual(page.stripBars(objects.slice(5), { start: 0, end: 100 }, 2), [{ count: 1, combo: 5 }, { count: 1, combo: 4 }]);
+  assert.deepEqual(page.stripBars(objects.slice(5), { start: 0, end: 100 }, 2), [{ count: 0, combo: 0 }, { count: 0, combo: 0 }], 'not in the video');
   assert.deepEqual(page.stripBars([], { start: 0, end: 1 }, 0), [{ count: 0, combo: 0 }]);
 });
 
