@@ -189,10 +189,10 @@ combo 與判定圖。按「**用這個 Skin**」渲染就會用它，第一頁�
 - 「**影片已刪除**」：更早的渲染留下的紀錄。
 
 畫面會跟著 danser 正在做的那一個。點其他列就改看那一個，點「**渲染**」分頁會回去跟著佇列。右邊的設定用在接下來加入的
-replay 與所有等待中的；點了一個等待中的之後，可以選「**只改這個**」。已經開始的渲染會維持開始時的設定。
+replay 與所有等待中的；點了一個等待中的之後，可以選「**只改這個**」。等待中的設定不同時會顯示「**不一樣**」。已經開始的渲染會維持開始時的設定。
 
 渲染一次做一個，因為同時做兩個還是共用同一張 GPU 與 CPU：在 Intel Iris Xe 筆電上，整批只快 5 到 15 %。在 `.env` 用
-`PARALLEL_RENDERS`（1 到 4）可以更改；`MAX_QUEUE` 是伺服器最多接受幾個還沒結束的渲染（預設 100）。當機或重新啟動後，
+`PARALLEL_RENDERS`（1 到 4）可以更改；`MAX_QUEUE` 是伺服器最多接受幾個還沒結束的渲染（預設 200，一個用戶端最多一半）。當機或重新啟動後，
 佇列會從原本的地方繼續。
 
 圖譜已經不在伺服器上時，改放它在 osu! 上的封面。「**詳細資料**」列出成績、設定、渲染花了多久，以及檔案什麼時候會被刪除。
@@ -511,7 +511,7 @@ journalctl --user -u osu-render.service -f
 | `BEATMAP_MIRRORS_ONLY` | （空白） | 設成 `true` 就只用 `BEATMAP_MIRRORS`，不接內建 mirror。 |
 | `MIRROR_PROXY` | （空白） | 選用的 `http://主機:port` 代理，只有圖譜 mirror 下載會走它（osu! API、更新檢查和 webhook 照常直連）。網路業者到某個 mirror 的國際線很塞時有用。`scripts/mirror-proxy.mjs` 是不需要任何套件的 CONNECT 代理，只放行允許清單裡的 mirror 主機的 443 埠；放在線路好的機器上，綁在私有位址（例如 Tailscale IP）：`MIRROR_PROXY_LISTEN=100.x.y.z:8319 node scripts/mirror-proxy.mjs`。mirror 連線另有 30 秒的連線上限（`mirrors.connectTimeoutMs`），連線類錯誤最多重試 3 次（`mirrors.attempts`）。 |
 | `AUTH_TOKEN` | 空 | 有設定時，每個 `/api/*` 請求都需要 `Authorization: Bearer <token>`。 |
-| `MAX_QUEUE` | `100` | 未完成任務的上限。 |
+| `MAX_QUEUE` | `200` | 未完成任務的上限。一個用戶端最多 100 個（`config/defaults.json` 的 `queue.perClient`）。 |
 | `PARALLEL_RENDERS` | `1` | 同時渲染幾個（1 到 4）。同時兩個時，每一個都要花將近兩倍的時間；在 Intel Iris Xe 上整批只快 5 到 15 %。顯示卡夠強再試 2。 |
 | `REPORT_WEBHOOK_URL` | 空 | Discord webhook（`https://discord.com/api/webhooks/<id>/<token>`，也接受 `discordapp.com`、`ptb.` 與 `canary.`），每次渲染結束與按下「**傳送給開發者**」時會收到遮蔽過的診斷報告。其他網址會在啟動時警告並停用。屬於機密：不會寫進日誌或報告。見[回報測試結果](#回報測試結果給測試者)。 |
 
@@ -550,9 +550,9 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `POST /api/renders` | multipart 上傳：`replay`（`.osr`，最大 5 MiB）與選用的 `options`（JSON 字串）。回傳 `{ "id", "status" }`。 |
-| `GET /api/renders/:id` | 任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
+| `GET /api/renders/:id` | `own`（這個渲染是不是你的，是你的才能取消或更改）、任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
 | `GET /api/renders/:id/video` | 完成的 MP4，檔名為 `Artist - Title [Version].mp4`，支援 HTTP `Range`。也接受簽章過的 `previewUrl`（`?exp=<unix 秒數>&sig=<hex>`）取代 Bearer header，讓 `<video>` 元素可以播放。簽章連結在 `preview.ttlSeconds`（預設 1 小時）後失效，服務重新啟動後也會失效（金鑰每次啟動隨機產生）；無效或過期的連結回傳 `UNAUTHORIZED`（403）。 |
-| `DELETE /api/renders/:id` | 取消任務。 |
+| `DELETE /api/renders/:id` | 取消你自己的任務。 |
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定，沒有送出的設定維持原樣。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
 | `POST /api/renders/:id/again` | 用同一個 replay 再渲染一次，會是新的任務：`{ "id", "status" }`。可以附上 JSON `{ "options": { … } }`，沒有的話沿用原本的設定。失敗或取消的任務會從列表換成新的那個。replay 已刪除時回傳錯誤 `REPLAY_GONE`（410）。 |
 | `PATCH /api/queue` | JSON `{ "options": { … } }`：把同樣的設定套用到你所有等待中的渲染，沒有送出的設定維持原樣。回傳 `{ "changed" }`。 |

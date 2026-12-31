@@ -206,11 +206,12 @@ is just your PC):
 
 The page shows whatever danser is working on. Pick another row to look at that one instead; choose the **Render** tab to
 follow the queue again. The settings on the right are for the replays you add next and for all that wait. With a waiting
-row picked you can change **Only this one**. A render that has started keeps the settings it started with.
+row picked you can change **Only this one**. A setting that the waiting renders do not agree on says **Mixed**. A render that has
+started keeps the settings it started with.
 
 Renders are made one at a time, because two at once share the same GPU and CPU: on an Intel Iris Xe laptop a batch was
 only 5 to 15 % faster that way. `PARALLEL_RENDERS` (1 to 4) in `.env` changes it. `MAX_QUEUE` limits how many unfinished
-renders the server takes (default 100). After a crash or restart the queue goes on where it was.
+renders the server takes (default 200, half of them from one client). After a crash or restart the queue goes on where it was.
 
 Once the map is gone from the server, a row shows the beatmap's cover from osu! instead. **Details** lists the score,
 the settings, how long the render took and when its files will be deleted. **Delete video** removes the video, replay and
@@ -569,7 +570,7 @@ relative to that folder. Empty values count as unset. Restart the service after 
 | `BEATMAP_MIRRORS_ONLY` | (empty) | `true` = use only `BEATMAP_MIRRORS`, without the built-in fallbacks. |
 | `MIRROR_PROXY` | (empty) | Optional `http://host:port` proxy used only for beatmap mirror downloads (osu! API, update checks and webhooks stay direct). Useful when your ISP has a congested route to a mirror. `scripts/mirror-proxy.mjs` is a zero-dependency CONNECT proxy that only tunnels to an allowlist of mirror hosts on port 443; run it on a machine with a good route and bind it to a private address (for example a Tailscale IP): `MIRROR_PROXY_LISTEN=100.x.y.z:8319 node scripts/mirror-proxy.mjs`. Mirror connections also get a 30 s connect limit (`mirrors.connectTimeoutMs`) and up to 3 attempts on connection errors (`mirrors.attempts`). |
 | `AUTH_TOKEN` | empty | If set, every `/api/*` request needs `Authorization: Bearer <token>`. |
-| `MAX_QUEUE` | `100` | Maximum number of unfinished jobs. |
+| `MAX_QUEUE` | `200` | Maximum number of unfinished jobs. One client can have 100 of them (`queue.perClient` in `config/defaults.json`). |
 | `PARALLEL_RENDERS` | `1` | How many renders run at the same time (1 to 4). Two at once make each one take almost twice as long; the whole batch gets 5 to 15 % faster on an Intel Iris Xe. Try 2 on a strong GPU. |
 | `REPORT_WEBHOOK_URL` | empty | Discord webhook (`https://discord.com/api/webhooks/<id>/<token>`, also `discordapp.com`, `ptb.` and `canary.`) that receives a redacted diagnostics report after every finished render and from the **Send to developer** button. Other URLs are rejected with a startup warning. A secret: never logged or put in reports. See [Reporting results](#reporting-results-for-testers). |
 
@@ -618,9 +619,9 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | Method & path | Description |
 | --- | --- |
 | `POST /api/renders` | Multipart upload: `replay` (the `.osr`, max 5 MiB) and optional `options` (JSON string). Returns `{ "id", "status" }`. |
-| `GET /api/renders/:id` | Job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
+| `GET /api/renders/:id` | `own` (whether the render is yours: only then can you cancel or change it), job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
 | `GET /api/renders/:id/video` | The finished MP4, named `Artist - Title [Version].mp4`. Supports HTTP `Range`. Also accepts the signed `previewUrl` (`?exp=<unix seconds>&sig=<hex>`) instead of the Bearer header, so a `<video>` element can play it. Signed links expire after `preview.ttlSeconds` (default 1 hour) and stop working when the service restarts (the key is random per process); an invalid or expired link returns `UNAUTHORIZED` (403). |
-| `DELETE /api/renders/:id` | Cancel a job. |
+| `DELETE /api/renders/:id` | Cancel your own job. |
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits; those that are not sent stay as they are. Error `RENDER_ACTIVE` (409) once it has started. |
 | `POST /api/renders/:id/again` | Renders the same replay once more, as a new job: `{ "id", "status" }`. JSON `{ "options": { … } }` is optional; without it the earlier settings are used. A failed or cancelled job leaves your list for the new one. Error `REPLAY_GONE` (410) when the replay was deleted. |
 | `PATCH /api/queue` | JSON `{ "options": { … } }`: the same settings for all of your waiting renders. Settings that are not sent stay as they are. Returns `{ "changed" }`. |
