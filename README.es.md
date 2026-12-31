@@ -9,7 +9,7 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 (x264) cuando no.
 
 <p>
-  <img src="docs/screenshot-en.png" alt="Página de osu-render en escritorio: el mapa del último render se reproduce en toda la pantalla, con las opciones de render debajo" width="600">
+  <img src="docs/screenshot-en.png" alt="Página de osu-render en escritorio: la cola a la izquierda, el mapa que se está renderizando en el centro y los ajustes a la derecha" width="600">
   <img src="docs/screenshot-mobile-es.png" alt="osu-render en un celular, en español, mientras se renderiza un replay" width="190">
 </p>
 
@@ -24,7 +24,7 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 - [Inicio rápido en Windows: zip portable (recomendado)](#inicio-rápido-en-windows-zip-portable-recomendado)
 - [Perfiles de velocidad](#perfiles-de-velocidad)
 - [Skins personalizados](#skins-personalizados)
-- [Historial de renders y tiempo de conservación](#historial-de-renders-y-tiempo-de-conservación)
+- [Cola y tiempo de conservación](#cola-y-tiempo-de-conservación)
 - [Carpeta Songs local de osu!](#carpeta-songs-local-de-osu)
 - [Plugins](#plugins)
 - [Actualizar](#actualizar)
@@ -45,15 +45,16 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 
 ## Funciones
 
-- Interfaz web con arrastrar y soltar, en English, 繁體中文 y Español, con las pestañas **Renderizar**, **Historial**,
-  **Skins** y **Diagnóstico**. El propio mapa llena la pantalla: su fondo, sus objetos y el cursor de tu replay, dibujados
-  con el skin y las opciones que elegiste.
-- Skin, resolución, velocidad, intro y oscuridad del fondo en la primera página, y se ven al momento en la imagen; el resto
+- Interfaz web con arrastrar y soltar, en English, 繁體中文 y Español, con las páginas **Renderizar**, **Skins** y
+  **Diagnóstico**: la cola a la izquierda, el render en el centro y sus ajustes a la derecha.
+- Añade muchos replays a la vez, o una carpeta con ellos. Cada uno tiene su fila: arrástrala a otro lugar, cambia sus ajustes
+  mientras espera, cancélalo o vuelve a empezarlo. Un archivo que no se puede renderizar dice por qué y no detiene a los demás.
+- La imagen del centro es el propio mapa: su fondo, sus objetos y el cursor de tu replay, dibujados con el skin y las
+  opciones que elegiste. Debajo está la canción en barras, coloreadas hasta donde ha llegado danser, con el porcentaje y el
+  tiempo restante. Al terminar, el video se reproduce en el mismo lugar y las barras son su barra de tiempo.
+- Skin, resolución, velocidad, intro y oscuridad del fondo siempre a la vista, para un replay en espera o para todos; el resto
   de opciones en el panel **Todos los ajustes** con buscador, preajustes con nombre guardados en el navegador y
-  **Restablecer**.
-- Mientras danser trabaja, la página muestra la parte de la canción a la que ha llegado, con todos los objetos del mapa en
-  una línea abajo, el porcentaje y el tiempo restante. Al terminar, el video se reproduce en el mismo lugar y esa línea es
-  su barra de tiempo. Si recargas la página, el render en curso se sigue mostrando.
+  **Restablecer valores**.
 - Solo subes el replay. El mapa se busca por su checksum con la API de osu!, se descarga de mirrors
   configurables (si uno falla se prueba el siguiente) y se verifica contra el MD5 del replay antes de renderizar.
 - 360p, 480p, 720p o 1080p a 60 FPS, video H.264 con audio AAC.
@@ -69,7 +70,6 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 - Protección de disco: rechaza renders si queda poco espacio; videos y replays caducan a las 24 horas
   (`VIDEO_RETENTION_HOURS`) y los mapas
   en caché se borran empezando por los menos usados.
-- Historial de renders por cliente, con botones de vista previa, descarga y borrado de archivos.
 - Usa los mapas de una carpeta `Songs` local de osu!stable antes de descargar, así que también funcionan mapas sin publicar.
 - API HTTP sencilla con descargas por rangos (`Range`) y token bearer opcional.
 - Reporte de diagnóstico integrado (`doctor.bat`, `npm run doctor` o la interfaz web) para reportar problemas.
@@ -184,13 +184,13 @@ se rechaza con `INVALID_OPTIONS`.
 
 ## Skins personalizados
 
-<img src="docs/screenshot-skins.png" alt="La página Skins: un patrón jugado con el skin elegido, su combo y sus resultados, y los skins instalados debajo" width="600">
+<img src="docs/screenshot-skins.png" alt="La página Skins: los skins instalados a la izquierda, un patrón jugado con uno de ellos y sus partes a la derecha" width="600">
 
 Suelta un archivo `.osk` en cualquier parte de la página, o abre **Skins** y elígelo con **Subir .osk**. El skin se instala
 en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra cada
-skin instalado sobre su propio fondo de menú. Al elegir uno, se usa en el próximo render y aparece un patrón corto dibujado
-con él: juégalo con el ratón, o con Z y X, y oirás los sonidos del propio skin. Debajo están las partes que trae: círculos,
-slider, cursor, números, combo y resultados. La lista **Skin** de la primera página también cambia el skin.
+skin instalado sobre su propio fondo de menú. Al elegir uno aparece un patrón corto dibujado con él: juégalo con el
+ratón, o con Z y X, y oirás los sonidos del propio skin. Debajo están las partes que trae: círculos, slider, cursor, números,
+combo y resultados. **Usar este skin** lo pone en tus renders, igual que la lista **Skin** de la primera página.
 Activa **Usar el cursor del skin** (en **Todos los ajustes**) para usar el cursor del skin en lugar del de danser. Si subes un skin con el mismo nombre, reemplaza al anterior.
 
 También puedes agregar skins a mano: copia la carpeta del skin (la que tiene `skin.ini`) o un archivo `.osk` a
@@ -199,13 +199,29 @@ la carpeta de skins: `data\skins` en el zip portable, `data/skins` en otras inst
 `default` es el skin integrado de danser. Los límites (200 MiB por `.osk`, tamaño ya descomprimido, cantidad de
 archivos) están en `config/defaults.json`, en la sección `skins`.
 
-## Historial de renders y tiempo de conservación
+## Cola y tiempo de conservación
 
-**Historial** muestra tus renders recientes en este servidor (los más nuevos primero, hasta 20), cada uno con el fondo y los
-objetos de su mapa. Cuando el mapa ya no está en el servidor, la entrada muestra la portada del beatmap en osu!. Elige un título para ver la dificultad, la resolución, el codificador, cuánto tardó el render y cuándo se
-borrarán sus archivos. Los videos terminados tienen los botones **Reproducir** y **Descargar**. **Borrar archivos** elimina en ese momento el video, el replay y el log;
-la entrada queda en la lista marcada como borrada. La lista solo muestra los renders subidos desde tu propia
-dirección (con el zip portable, eso es solo tu PC) y se actualiza mientras hay un render en curso.
+La lista de la página **Renderizar** tiene todo lo que subiste a este servidor desde tu propia dirección (con el zip
+portable, eso es solo tu PC):
+
+- **Renderizando** y **En espera**, en el orden en que danser los toma. Arrastra una fila en espera a otro lugar, o pulsa Alt
+  con las flechas arriba y abajo sobre ella; **Renderizar primero** la pone la primera. El título dice cuánto falta más o menos.
+- **Sin terminar**: renders fallidos y cancelados, con el motivo. **Reintentar** empieza de nuevo con el replay que sigue en el
+  servidor, sin volver a subirlo. Si no se encontró el mapa, puedes reintentarlo cuando el mapa esté en tu carpeta Songs.
+- **Terminados**: **Descargar** guarda, uno tras otro, todos los videos que aún no has descargado.
+- **Video borrado**: lo que queda de renders más antiguos.
+
+La página muestra lo que danser está haciendo. Elige otra fila para ver esa; pulsa la pestaña **Renderizar** para volver a
+seguir la cola. Los ajustes de la derecha valen para los replays que añadas después y para todos los que esperan. Con una fila
+en espera elegida puedes cambiar **Solo este**. Un render que ya empezó conserva los ajustes con los que empezó.
+
+Se hace un render a la vez, porque dos comparten la misma GPU y CPU: en un portátil con Intel Iris Xe una tanda fue solo entre
+un 5 y un 15 % más rápida así. `PARALLEL_RENDERS` (de 1 a 4) en `.env` lo cambia. `MAX_QUEUE` limita cuántos renders sin
+terminar acepta el servidor (100 por defecto). Tras un cierre inesperado o un reinicio, la cola sigue donde estaba.
+
+Cuando el mapa ya no está en el servidor, la fila muestra la portada del beatmap en osu!. **Detalles** muestra la puntuación,
+los ajustes, cuánto tardó el render y cuándo se borrarán sus archivos. **Borrar video** elimina en ese momento el video, el
+replay y el log.
 
 Los videos, replays y logs de los renders terminados, fallidos y cancelados se guardan durante
 `VIDEO_RETENTION_HOURS` horas (24 por defecto, de 1 a 720) y luego se borran solos. Cámbialo en `.env` y reinicia.
@@ -372,7 +388,7 @@ mostraba la página.
 **¿Sube algo a internet?**
 No hay telemetría. El servicio solo se conecta a la API de osu! (para obtener un token y buscar el mapa por su
 checksum) y a los mirrors de beatmaps (`BEATMAP_MIRRORS` más `mirrors.fallback`) (para descargar el `.osz`), y al servidor de portadas de osu!, `assets.ppy.sh`
-(para la portada de un mapa de tu historial que el servidor ya no tiene; solo recibe el id del beatmapset, y se desactiva con
+(para la portada de un mapa de tu lista que el servidor ya no tiene; solo recibe el id del beatmapset, y se desactiva con
 `{ "covers": { "enabled": false } }` en `config/local.json`). Los replays y videos se quedan en tu
 equipo y se borran a las 24 horas (`VIDEO_RETENTION_HOURS`). Los reportes de diagnóstico solo salen de tu equipo si tú los compartes, o si
 defines `REPORT_WEBHOOK_URL` (entonces se envía un reporte anonimizado a ese webhook de Discord después de cada
@@ -635,10 +651,10 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: el orden de tus propios renders en espera. |
 | `GET /api/renders/:id/scene` | Los datos con los que la página dibuja un render: objetos, colores de combo y si hay fondo, `play` (puntuación, precisión, combo máximo y cursor del replay, o `null` si el replay ya no está) y `timeline` (dónde empieza el video en la canción). Error `SCENE_UNAVAILABLE` (404) si el servidor ya no tiene el mapa. |
 | `GET /api/renders/:id/background` | La imagen de fondo de ese mapa, o `SCENE_UNAVAILABLE` (404). |
-| `GET /api/renders/:id/thumb` | Una imagen pequeña del fondo de ese mapa, o su portada, o `NOT_FOUND` (404). |
+| `GET /api/renders/:id/thumb` | Lo que una lista muestra de ese mapa: su fondo, o su portada en osu!, o `NOT_FOUND` (404). |
 | `GET /api/renders/:id/cover/:size` | La portada del beatmapset en osu!, guardada en el servidor tras la primera petición. `:size` es `band` (ancha) o `page` (grande). `NOT_FOUND` (404) si no hay o si `covers.enabled` está desactivado. |
-| `GET /api/renders?limit=N` | Tus renders (solo de la misma dirección de cliente, primero los que no han terminado, 20 por defecto, máximo 200): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `estimateMs` es lo que tardará el render según los anteriores con la misma resolución y velocidad, o `null`. |
-| `DELETE /api/renders/:id/files` | Borra ya el video, el replay y el log de tu propio render terminado; la entrada del historial se queda. Error `RENDER_ACTIVE` (409) si todavía está en curso. Un video borrado devuelve `RENDER_EXPIRED` (410). |
+| `GET /api/renders?limit=N` | Tus renders (solo de la misma dirección de cliente, primero los que no han terminado, 20 por defecto, máximo 200): `{ "renders": [{ "id", "status", "fileName", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `fileName` es el nombre del replay subido. `estimateMs` es lo que tardará el render según los anteriores con la misma resolución y velocidad, o según el que está en curso, o `null`. |
+| `DELETE /api/renders/:id/files` | Borra ya el video, el replay y el log de tu propio render terminado; la entrada se queda en la lista. Error `RENDER_ACTIVE` (409) si todavía está en curso. Un video borrado devuelve `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Skins instalados: `{ "skins": [{ "name" }] }`, con el `default` integrado primero. |
 | `GET /api/skins/:name` | Cómo se ve un skin instalado: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` da cada imagen que trae el skin y su densidad (1, o 2 para `@2x`), y `sounds` los sonidos que trae. |
 | `GET /api/skins/:name/:element` | Una de esas imágenes, por ejemplo `hitcircle`. |
@@ -670,7 +686,7 @@ Estados del trabajo: `uploaded` → `resolving` → `downloading` → `queued` �
   protege `/api/*`; la página web tiene un campo para ingresarlo. Usa HTTPS (con un reverse proxy) si el token
   pasa por una red en la que no confías. Los enlaces `previewUrl` firmados y de corta duración son la única forma
   de acceder a una ruta `/api` sin el token.
-- Se confía en todos los que tienen el token. El historial y los límites van por dirección de cliente. Con un reverse
+- Se confía en todos los que tienen el token. La lista de renders y los límites van por dirección de cliente. Con un reverse
   proxy en el mismo equipo, esa es la dirección que el proxy agrega a `X-Forwarded-For`; quienes entran por un
   proxy en otro equipo cuentan como un solo cliente.
 - La página se sirve con una Content-Security-Policy estricta: scripts, estilos y peticiones solo del mismo origen,

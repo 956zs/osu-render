@@ -8,7 +8,7 @@
 不能用時改用 CPU（x264）。
 
 <p>
-  <img src="docs/screenshot-en.png" alt="osu-render 桌面版網頁：上一次渲染的圖譜在整個畫面上播放，下方是渲染選項" width="600">
+  <img src="docs/screenshot-en.png" alt="osu-render 桌面版網頁：左邊是佇列，中間是正在渲染的圖譜，右邊是設定" width="600">
   <img src="docs/screenshot-mobile-es.png" alt="手機上的 osu-render（西班牙文），正在渲染一個 replay" width="190">
 </p>
 
@@ -22,7 +22,7 @@
 - [Windows 快速開始：可攜版 zip（推薦）](#windows-快速開始可攜版-zip推薦)
 - [速度設定](#速度設定)
 - [自訂皮膚](#自訂皮膚)
-- [渲染歷史與保存期限](#渲染歷史與保存期限)
+- [佇列與保存期限](#佇列與保存期限)
 - [本機 osu! Songs 資料夾](#本機-osu-songs-資料夾)
 - [外掛](#外掛)
 - [更新](#更新)
@@ -43,12 +43,14 @@
 
 ## 功能
 
-- 拖放式網頁介面，支援 English、繁體中文、Español，分成「**渲染**」、「**歷史紀錄**」、「**Skin**」、「**診斷**」四個分頁，
-  整個畫面就是那張圖譜：背景、物件和你 replay 的游標，用你選的 Skin 與選項畫出來。
-- Skin、解析度、速度、跳過前奏與背景暗度就在第一頁，改了馬上看得到；其他選項都在可搜尋的「**所有設定**」面板。
-  可以把設定存成具名的預設組合（存在瀏覽器裡），也能「**還原預設值**」。
-- danser 渲染時，網頁會顯示它畫到歌曲的哪裡：圖譜的所有物件在底部排成一條線，旁邊是百分比與剩餘時間。完成後影片
-  在同一個位置播放，那條線就是時間軸。重新整理網頁後會接續顯示進行中的渲染。
+- 拖放式網頁介面，支援 English、繁體中文、Español，分成「**渲染**」、「**Skin**」、「**診斷**」三個分頁：左邊是佇列，
+  中間是渲染，右邊是設定。
+- 一次加入很多個 replay，或直接拖一個資料夾進來。每個都有自己的一列：可以拖到別的位置、在等待時改它的設定、取消，或
+  再渲染一次。不能渲染的檔案會寫出原因，不影響其他的。
+- 中間的畫面就是那張圖譜：背景、物件和你 replay 的游標，用你選的 Skin 與選項畫出來。下面是整首歌的長條，danser 畫到
+  哪裡就上色到哪裡，旁邊是百分比與剩餘時間。完成後影片在同一個位置播放，長條就變成時間軸。
+- Skin、解析度、速度、跳過前奏與背景暗度一直看得到，可以只改等待中的一個，也可以全部一起改；其他選項都在可搜尋的
+  「**所有設定**」面板。可以把設定存成具名的預設組合（存在瀏覽器裡），也能「**還原預設值**」。
 - 只需上傳 replay。服務會用 checksum 透過 osu! API 找圖譜，從可設定的 mirror 下載（失敗會換下一個），
   渲染前再比對 replay 的 MD5。
 - 360p、480p、720p 或 1080p、60 FPS，H.264 影像搭配 AAC 音訊。
@@ -61,7 +63,6 @@
 - 一次可以加入很多個 replay 的佇列（SQLite）：可以調整順序、修改等待中任務的設定，失敗的不用重新上傳就能再渲染。
   預設一次渲染一個，用 `PARALLEL_RENDERS` 可以改成同時多個；當機或重啟後會自動恢復。
 - 磁碟保護：剩餘空間不足時拒絕新任務；影片與 replay 24 小時後過期（`VIDEO_RETENTION_HOURS`），快取圖譜依最久未使用（LRU）清除。
-- 每個用戶端都有渲染歷史紀錄，可預覽、下載或刪除檔案。
 - 下載前先用本機 osu!stable `Songs` 資料夾裡的圖譜，未上架的圖譜也能渲染。
 - 精簡的 HTTP API，影片下載支援 Range，可選用 bearer token。
 - 內建診斷報告（`doctor.bat`、`npm run doctor` 或網頁介面），方便回報問題。
@@ -162,12 +163,12 @@ Bloom 的設定），可以在 `config/local.json` 覆寫。渲染選項名稱�
 
 ## 自訂皮膚
 
-<img src="docs/screenshot-skins.png" alt="Skin 頁：用選到的皮膚打一小段，看得到它的 combo 與判定圖，下方是已安裝的皮膚" width="600">
+<img src="docs/screenshot-skins.png" alt="Skin 頁：左邊是已安裝的皮膚，右邊是用其中一個打的一小段，以及它的各個部分" width="600">
 
 把 `.osk` 檔拖到網頁的任何地方，或打開「**Skin**」用「**上傳 .osk**」選檔。皮膚會安裝到伺服器上，並用於下一次渲染；
-之後也會留在清單中。「**Skin**」頁會把每個已安裝的皮膚放在它自己的選單背景上。選一個，下一次渲染就會用它，
-同時出現一小段用它畫的練習：用滑鼠或 Z、X 就能打，聽到的是皮膚自己的打擊音效。下面是皮膚自帶的各個部分：circle、
-slider、游標、數字、combo 與判定圖。第一頁的 **Skin** 清單也能換皮膚。在「**所有設定**」
+之後也會留在清單中。「**Skin**」頁會把每個已安裝的皮膚放在它自己的選單背景上。選一個，就會出現一小段用它畫的
+練習：用滑鼠或 Z、X 就能打，聽到的是皮膚自己的打擊音效。下面是皮膚自帶的各個部分：circle、slider、游標、數字、
+combo 與判定圖。按「**用這個 Skin**」渲染就會用它，第一頁的 **Skin** 清單也能換。在「**所有設定**」
 開啟 **使用 Skin 的游標** 會改用皮膚自己的游標，而不是 danser 的。上傳同名皮膚會
 取代舊的。
 
@@ -176,13 +177,26 @@ slider、游標、數字、combo 與判定圖。第一頁的 **Skin** 清單也�
 皮膚清單時自動解壓。`default` 是 danser 內建的皮膚。上限（每個 `.osk` 200 MiB、解壓後大小、檔案數）設定在
 `config/defaults.json` 的 `skins` 區段。
 
-## 渲染歷史與保存期限
+## 佇列與保存期限
 
-「**歷史紀錄**」會列出你最近在這台伺服器上的渲染（最新的在前，最多 20 筆），每一筆都有圖譜的背景與物件；
-圖譜已經不在伺服器上時，改放它在 osu! 上的封面。點標題可以看
-難度、解析度、編碼器、渲染花了多久，以及檔案什麼時候會被刪除。完成的影片有「**播放**」與「**下載**」按鈕。**刪除檔案** 會立刻刪除影片、replay 與日誌，
-紀錄本身會留在清單上並標示為已刪除。清單只會顯示從你自己的位址上傳的渲染（可攜版就是你這台電腦），有渲染進行時會
-自動重新整理。
+「**渲染**」頁左邊的清單，是你從自己的位址上傳到這台伺服器的所有 replay（可攜版就是你這台電腦）：
+
+- 「**渲染中**」與「**等待中**」，照 danser 處理的順序排。等待中的可以拖到別的位置，或在它上面按 Alt 加上下方向鍵；
+  「**移到最前面**」會讓它排第一。標題會寫剩下的大約還要多久。
+- 「**沒有完成**」：失敗與取消的渲染，附上原因。「**再試一次**」會用還在伺服器上的 replay 重新開始，不用再上傳。找不到
+  圖譜的，把圖譜放進你的 Songs 資料夾後就能再試。
+- 「**完成**」：「**下載**」會把你還沒下載過的影片一個接一個存下來。
+- 「**影片已刪除**」：更早的渲染留下的紀錄。
+
+畫面會跟著 danser 正在做的那一個。點其他列就改看那一個，點「**渲染**」分頁會回去跟著佇列。右邊的設定用在接下來加入的
+replay 與所有等待中的；點了一個等待中的之後，可以選「**只改這個**」。已經開始的渲染會維持開始時的設定。
+
+渲染一次做一個，因為同時做兩個還是共用同一張 GPU 與 CPU：在 Intel Iris Xe 筆電上，整批只快 5 到 15 %。在 `.env` 用
+`PARALLEL_RENDERS`（1 到 4）可以更改；`MAX_QUEUE` 是伺服器最多接受幾個還沒結束的渲染（預設 100）。當機或重新啟動後，
+佇列會從原本的地方繼續。
+
+圖譜已經不在伺服器上時，改放它在 osu! 上的封面。「**詳細資料**」列出成績、設定、渲染花了多久，以及檔案什麼時候會被刪除。
+「**刪除影片**」會立刻刪除影片、replay 與日誌。
 
 完成、失敗與取消的渲染，其影片、replay 與日誌會保留 `VIDEO_RETENTION_HOURS` 小時（預設 24，可設 1 到 720），之後
 自動刪除。在 `.env` 設定後重新啟動即可。
@@ -314,7 +328,7 @@ doctor 會對**所有**支援的編碼器做自我測試，而不只是第一個
 
 **它會上傳任何東西嗎？**
 沒有任何遙測。服務只會連到 osu! API（取得 token、用 checksum 查圖譜），圖譜 mirror（`BEATMAP_MIRRORS` 加上 `mirrors.fallback`）
-（下載 `.osz`），以及 osu! 的封面伺服器 `assets.ppy.sh`（歷史紀錄裡的圖譜已經不在伺服器上時，用來取得封面；只會送出
+（下載 `.osz`），以及 osu! 的封面伺服器 `assets.ppy.sh`（清單裡的圖譜已經不在伺服器上時，用來取得封面；只會送出
 beatmapset id，在 `config/local.json` 寫 `{ "covers": { "enabled": false } }` 就會關掉）。replay 與影片都留在你的電腦上，24 小時後刪除（`VIDEO_RETENTION_HOURS`）。診斷報告只有在你自己分享，或設定了 `REPORT_WEBHOOK_URL`（每次渲染後會把遮蔽過的報告送到該 Discord webhook）時
 才會離開電腦，見[隱私](#隱私)。
 
@@ -546,10 +560,10 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`：你自己等待中渲染的順序。 |
 | `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
 | `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |
-| `GET /api/renders/:id/thumb` | 該圖譜背景的小圖，沒有就用封面，都沒有時回傳 `NOT_FOUND`（404）。 |
+| `GET /api/renders/:id/thumb` | 清單上用來代表該圖譜的圖：它的背景，沒有就用 osu! 上的封面，都沒有時回傳 `NOT_FOUND`（404）。 |
 | `GET /api/renders/:id/cover/:size` | osu! 上該 beatmapset 的封面，第一次取得後會留在伺服器上。`:size` 是 `band`（寬版）或 `page`（大圖）。沒有封面或 `covers.enabled` 關閉時回傳 `NOT_FOUND`（404）。 |
-| `GET /api/renders?limit=N` | 你的渲染（只限同一個用戶端位址，還沒結束的在最前面，預設 20、最多 200）：`{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`。`estimateMs` 是依先前相同解析度與速度的渲染估計的時間，不知道時為 `null`。 |
-| `DELETE /api/renders/:id/files` | 立刻刪除你自己已結束渲染的影片、replay 與日誌，歷史紀錄會保留。還在執行時回傳錯誤 `RENDER_ACTIVE`（409）。已刪除的影片回傳 `RENDER_EXPIRED`（410）。 |
+| `GET /api/renders?limit=N` | 你的渲染（只限同一個用戶端位址，還沒結束的在最前面，預設 20、最多 200）：`{ "renders": [{ "id", "status", "fileName", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`。`fileName` 是上傳的 replay 檔名。`estimateMs` 是估計的渲染時間，依先前相同解析度與速度的渲染或正在跑的那一個計算，不知道時為 `null`。 |
+| `DELETE /api/renders/:id/files` | 立刻刪除你自己已結束渲染的影片、replay 與日誌，清單裡的紀錄會保留。還在執行時回傳錯誤 `RENDER_ACTIVE`（409）。已刪除的影片回傳 `RENDER_EXPIRED`（410）。 |
 | `GET /api/skins` | 已安裝的皮膚：`{ "skins": [{ "name" }] }`，內建的 `default` 排第一。 |
 | `GET /api/skins/:name` | 已安裝皮膚的樣子：`{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`；`elements` 列出皮膚自帶的圖片與密度（1，`@2x` 為 2），`sounds` 列出皮膚自帶的音效。 |
 | `GET /api/skins/:name/:element` | 其中一張圖片，例如 `hitcircle`。 |
@@ -579,7 +593,7 @@ curl -o my-play.mp4 http://127.0.0.1:3030/api/renders/<id>/video
 - **對外開放前請先設定 `AUTH_TOKEN`**（`HOST=0.0.0.0`、port forwarding 或反向代理）。token 保護 `/api/*`；網頁上
   有欄位可以輸入。token 要經過不信任的網路時，請用 HTTPS（反向代理）。短時效、簽章過的 `previewUrl` 影片連結是
   唯一不需要 token 就能存取的 `/api` 路徑。
-- 拿到 token 的人都算受信任。歷史紀錄與次數限制依用戶端位址區分：反向代理在同一台機器上時，用的是代理寫進
+- 拿到 token 的人都算受信任。渲染清單與次數限制依用戶端位址區分：反向代理在同一台機器上時，用的是代理寫進
   `X-Forwarded-For` 的位址；經由另一台機器上的代理連進來的人，全部算成同一個用戶端。
 - 網頁帶有嚴格的 Content-Security-Policy：腳本、樣式與請求都只限同源，不允許行內腳本或樣式，也不能被嵌入其他網頁
   （`frame-ancestors 'none'`）。
