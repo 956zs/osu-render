@@ -379,7 +379,7 @@ danser's OpenGL drawing is chosen by Windows/the driver and can be a different G
 Yes. In `.env` set `HOST=0.0.0.0` and a long random `AUTH_TOKEN`, then restart. Allow Node.js through the
 Windows Firewall on **private** networks when Windows asks (or add an inbound rule for TCP port 3030). Friends
 open `http://<your-PC's-LAN-IP>:3030/` and enter the token when the page asks for it (**Diagnostics** can change it later). Renders run one at a
-time and each client can have at most 3 unfinished jobs. Do not expose it to the internet without HTTPS, see
+time and each client can have at most 100 unfinished jobs. Do not expose it to the internet without HTTPS, see
 [Security notes](#security-notes).
 
 ## Install from source
@@ -604,8 +604,9 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `GET /api/renders/:id` | Job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
 | `GET /api/renders/:id/video` | The finished MP4, named `Artist - Title [Version].mp4`. Supports HTTP `Range`. Also accepts the signed `previewUrl` (`?exp=<unix seconds>&sig=<hex>`) instead of the Bearer header, so a `<video>` element can play it. Signed links expire after `preview.ttlSeconds` (default 1 hour) and stop working when the service restarts (the key is random per process); an invalid or expired link returns `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancel a job. |
-| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits. Error `RENDER_ACTIVE` (409) once it has started. |
+| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits; those that are not sent stay as they are. Error `RENDER_ACTIVE` (409) once it has started. |
 | `POST /api/renders/:id/again` | Renders the same replay once more, as a new job: `{ "id", "status" }`. JSON `{ "options": { … } }` is optional; without it the earlier settings are used. A failed or cancelled job leaves your list for the new one. Error `REPLAY_GONE` (410) when the replay was deleted. |
+| `PATCH /api/queue` | JSON `{ "options": { … } }`: the same settings for all of your waiting renders. Settings that are not sent stay as they are. Returns `{ "changed" }`. |
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: the order of your own waiting renders. |
 | `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
 | `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |
@@ -622,7 +623,7 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `POST /api/update/apply` | Portable zip started by `start.bat` only: downloads, verifies and stages the newest release, answers `{ "applying": true, "version" }`, then restarts through `start.bat` to install it. Errors: `UPDATE_NOT_PORTABLE` (409), `UPDATE_BUSY` (409, a render is unfinished or an update is running), `UPDATE_FAILED` (502, nothing was changed). |
 | `GET /api/diagnostics` | Diagnostics report (same JSON as `npm run doctor`). |
 | `POST /api/diagnostics/send` | Sends the diagnostics report to `REPORT_WEBHOOK_URL`. Returns `{ "sent": true }`, or error `REPORT_WEBHOOK_DISABLED` (409, not configured) / `REPORT_SEND_FAILED` (502). |
-| `GET /health` | Service health (no auth): `status`, `renderer`, `display`, `encoder`, `encoderKind`, `platform`, `queue`, `freeDiskBytes`, `reason`, `reportWebhook`, `bloomOffProfiles` (speed profiles that turn bloom off). |
+| `GET /health` | Service health (no auth): `status`, `renderer`, `display`, `encoder`, `encoderKind`, `platform`, `queue`, `freeDiskBytes`, `reason`, `reportWebhook`, `bloomOffProfiles` (speed profiles that turn bloom off), `parallelRenders`. |
 
 ```sh
 curl -F replay=@my-play.osr -F 'options={"resolution":"720p","skipIntro":true}' http://127.0.0.1:3030/api/renders

@@ -539,8 +539,9 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `GET /api/renders/:id` | 任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
 | `GET /api/renders/:id/video` | 完成的 MP4，檔名為 `Artist - Title [Version].mp4`，支援 HTTP `Range`。也接受簽章過的 `previewUrl`（`?exp=<unix 秒數>&sig=<hex>`）取代 Bearer header，讓 `<video>` 元素可以播放。簽章連結在 `preview.ttlSeconds`（預設 1 小時）後失效，服務重新啟動後也會失效（金鑰每次啟動隨機產生）；無效或過期的連結回傳 `UNAUTHORIZED`（403）。 |
 | `DELETE /api/renders/:id` | 取消任務。 |
-| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
+| `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定，沒有送出的設定維持原樣。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
 | `POST /api/renders/:id/again` | 用同一個 replay 再渲染一次，會是新的任務：`{ "id", "status" }`。可以附上 JSON `{ "options": { … } }`，沒有的話沿用原本的設定。失敗或取消的任務會從列表換成新的那個。replay 已刪除時回傳錯誤 `REPLAY_GONE`（410）。 |
+| `PATCH /api/queue` | JSON `{ "options": { … } }`：把同樣的設定套用到你所有等待中的渲染，沒有送出的設定維持原樣。回傳 `{ "changed" }`。 |
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`：你自己等待中渲染的順序。 |
 | `GET /api/renders/:id/scene` | 網頁用來畫出一次渲染的資料：圖譜的物件、combo 顏色與有沒有背景，`play`（replay 的分數、準確率、最大 combo 與游標；replay 已刪除時為 `null`），以及 `timeline`（影片從歌曲的哪裡開始）。伺服器已經沒有這張圖譜時回傳錯誤 `SCENE_UNAVAILABLE`（404）。 |
 | `GET /api/renders/:id/background` | 該圖譜的背景圖，沒有時回傳 `SCENE_UNAVAILABLE`（404）。 |
@@ -557,7 +558,7 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | `GET /api/update` | 更新狀態：`{ "current", "latest", "available", "portable", "enabled", "notesUrl", "notes", "checkedAt" }`，上次查詢 GitHub 失敗時另有 `error`。`notes` 是最新 release notes 中 New、Fixes、Speed 段落的純文字項目（最多 12 條）。最多每 `update.checkIntervalMs` 查詢 GitHub 一次。 |
 | `POST /api/update/apply` | 僅限用 `start.bat` 啟動的可攜版 zip：下載、驗證並準備最新版本，回傳 `{ "applying": true, "version" }`，然後透過 `start.bat` 重新啟動來安裝。錯誤：`UPDATE_NOT_PORTABLE`（409）、`UPDATE_BUSY`（409，有未完成的算圖或正在更新）、`UPDATE_FAILED`（502，沒有改動任何檔案）。 |
 | `POST /api/diagnostics/send` | 把診斷報告送到 `REPORT_WEBHOOK_URL`。回傳 `{ "sent": true }`，或錯誤 `REPORT_WEBHOOK_DISABLED`（409，未設定）／`REPORT_SEND_FAILED`（502）。 |
-| `GET /health` | 服務健康狀態（不需驗證）：`status`、`renderer`、`display`、`encoder`、`encoderKind`、`platform`、`queue`、`freeDiskBytes`、`reason`、`reportWebhook`、`bloomOffProfiles`（會關閉 Bloom 的速度設定）。 |
+| `GET /health` | 服務健康狀態（不需驗證）：`status`、`renderer`、`display`、`encoder`、`encoderKind`、`platform`、`queue`、`freeDiskBytes`、`reason`、`reportWebhook`、`bloomOffProfiles`（會關閉 Bloom 的速度設定）、`parallelRenders`。 |
 
 ```sh
 curl -F replay=@my-play.osr -F 'options={"resolution":"720p","skipIntro":true}' http://127.0.0.1:3030/api/renders
