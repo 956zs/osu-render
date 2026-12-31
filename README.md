@@ -3,12 +3,12 @@
 **English** · [繁體中文](README.zh-TW.md) · [Español](README.es.md)
 
 Self-hosted osu! replay (`.osr`) to MP4 render service powered by [danser-go](https://github.com/Wieku/danser-go).
-Drop a replay into the web page: the service looks the beatmap up through the osu! API, downloads it from a
+Drop one replay or a whole folder of them into the web page: the service looks each beatmap up through the osu! API, downloads it from a
 mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS MP4. Video encoding runs on your GPU
 (NVIDIA NVENC, AMD AMF or Intel Quick Sync) when it can and falls back to the CPU (x264) when it cannot.
 
 <p>
-  <img src="docs/screenshot-en.png" alt="osu-render web page on desktop: the map of the last render plays across the whole screen, with the render options below it" width="600">
+  <img src="docs/screenshot-en.png" alt="osu-render web page on desktop: the queue on the left, the map that is being rendered in the middle, the settings on the right" width="600">
   <img src="docs/screenshot-mobile-es.png" alt="osu-render on a phone, in Spanish, while a replay is being rendered" width="190">
 </p>
 
@@ -23,7 +23,7 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 - [Windows quick start: portable zip (recommended)](#windows-quick-start-portable-zip-recommended)
 - [Speed profiles](#speed-profiles)
 - [Custom skins](#custom-skins)
-- [Render history and retention](#render-history-and-retention)
+- [Queue and retention](#queue-and-retention)
 - [Local osu! Songs folder](#local-osu-songs-folder)
 - [Plugins](#plugins)
 - [Updating](#updating)
@@ -44,14 +44,15 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 
 ## Features
 
-- Drag-and-drop web UI in English, 繁體中文 and Español with **Render**, **History**, **Skins** and **Diagnostics**
-  pages. The map itself fills the screen: its background, its hit objects and the cursor of your replay, drawn with the
-  skin and the options you chose.
-- Skin, resolution, speed, intro and background dim on the first page and visible in the picture at once; every other
+- Drag-and-drop web UI in English, 繁體中文 and Español with the pages **Render**, **Skins** and **Diagnostics**: your queue
+  on the left, the render in the middle, its settings on the right.
+- Add many replays at once, or a folder with them. Each has its own row: drag it to another place, change its settings while
+  it waits, cancel it, or start it again. A file that cannot be rendered says why and does not stop the others.
+- The picture in the middle is the map itself: its background, its hit objects and the cursor of your replay, drawn with
+  the skin and the options you chose. Under it stands the song as bars, coloured as far as danser is, with the percentage
+  and the time left. When the render is done the video plays in the same place and the bars become its seek bar.
+- Skin, resolution, speed, intro and background dim always in sight, for one waiting replay or for all of them; every other
   option in a searchable **All settings** panel, named presets saved in your browser and **Reset to defaults**.
-- While danser works, the page shows the part of the song it has reached, with every object of the map as a line at the
-  bottom, the percentage and the time left. When it is done the video plays in the same place and that line becomes its
-  seek bar. A render in progress is picked up again after a page reload.
 - Upload only the replay. The beatmap is found by its checksum through the osu! API, downloaded from
   configurable mirrors (with fallback) and checked against the replay's MD5 before rendering.
 - 360p, 480p, 720p or 1080p at 60 FPS, H.264 video with AAC audio.
@@ -65,7 +66,6 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
   again without another upload. One render at a time, or more with `PARALLEL_RENDERS`; it survives a crash or restart.
 - Disk guard: renders are refused when free space is low; old videos and replays expire after 24 hours
   (`VIDEO_RETENTION_HOURS`) and cached beatmaps are evicted least-recently-used first.
-- Render history per client, with preview, download and delete buttons.
 - Uses maps from a local osu!stable `Songs` folder before downloading, so unsubmitted maps work too.
 - Small HTTP API with Range downloads and an optional bearer token.
 - Built-in diagnostics report (`doctor.bat`, `npm run doctor` or the web UI) for bug reports.
@@ -175,13 +175,13 @@ render option is `speedProfile` (`fast`, `balanced` or `quality`); any other val
 
 ## Custom skins
 
-<img src="docs/screenshot-skins.png" alt="The Skins page: a pattern played with the chosen skin, its combo and hit results, and the installed skins below" width="600">
+<img src="docs/screenshot-skins.png" alt="The Skins page: the installed skins on the left, a pattern played with one of them and its parts on the right" width="600">
 
 Drop an `.osk` file anywhere on the page, or open **Skins** and choose one with **Upload .osk**. The skin is installed on
 the server and selected for your next render; it stays in the list for later renders. **Skins** shows every
-installed skin on its own menu background. Choosing one uses it for the next render and opens a short pattern drawn with
-it: play it with the mouse, or with Z and X, and you hear the skin's own hit sounds. Below it are the parts the skin
-brings: circles, slider, cursor, digits, combo and hit results. The **Skin** list on the first page changes the skin too.
+installed skin on its own menu background. Choose one to see a short pattern drawn with it: play it with the mouse, or
+with Z and X, and you hear the skin's own hit sounds. Below it are the parts the skin brings: circles, slider, cursor,
+digits, combo and hit results. **Use this skin** takes it for your renders; so does the **Skin** list on the first page.
 Turn on
 **Use the skin's cursor** (under **All settings**) to draw the skin's cursor instead of danser's. Uploading a skin with the same name
 replaces the old one.
@@ -191,13 +191,30 @@ the skins folder: `data\skins` in the portable zip, `data/skins` otherwise (`DAN
 Loose `.osk` files are unpacked the next time the page loads the skin list. `default` is danser's built-in
 skin. Limits (200 MiB per `.osk`, size once unpacked, file count) are in `config/defaults.json` under `skins`.
 
-## Render history and retention
+## Queue and retention
 
-The **History** page lists your recent renders on this server (newest first, up to 20), each with the background and the
-objects of its map. Once the map is gone from the server, the entry shows the beatmap's cover from osu! instead. Choose a title for the difficulty, resolution, encoder, how long the render took and when its files
-will be deleted. Finished videos have **Play** and **Download** buttons. **Delete files** removes the video, replay and log right away; the entry stays in the list
-marked as deleted. The list only shows renders uploaded from your own address (on the portable zip that is just
-your PC) and refreshes while a render is running.
+The list on the **Render** page has everything you uploaded to this server from your own address (on the portable zip that
+is just your PC):
+
+- **Rendering** and **Waiting**, in the order danser takes them. Drag a waiting row to another place, or press Alt with the
+  up and down arrows on it; **Render next** puts it first. The heading says about how long the rest will take.
+- **Not finished**: failed and cancelled renders, with the reason. **Try again** starts one from the replay that is still on
+  the server, so nothing has to be uploaded again. A replay whose map was not found can be tried again once the map is in
+  your Songs folder.
+- **Finished**: **Download** saves every video you have not downloaded yet, one after the other.
+- **Video deleted**: what is left of older renders.
+
+The page shows whatever danser is working on. Pick another row to look at that one instead; choose the **Render** tab to
+follow the queue again. The settings on the right are for the replays you add next and for all that wait. With a waiting
+row picked you can change **Only this one**. A render that has started keeps the settings it started with.
+
+Renders are made one at a time, because two at once share the same GPU and CPU: on an Intel Iris Xe laptop a batch was
+only 5 to 15 % faster that way. `PARALLEL_RENDERS` (1 to 4) in `.env` changes it. `MAX_QUEUE` limits how many unfinished
+renders the server takes (default 100). After a crash or restart the queue goes on where it was.
+
+Once the map is gone from the server, a row shows the beatmap's cover from osu! instead. **Details** lists the score,
+the settings, how long the render took and when its files will be deleted. **Delete video** removes the video, replay and
+log right away.
 
 Videos, replays and logs of finished, failed and cancelled renders are kept for `VIDEO_RETENTION_HOURS` hours
 (default 24, from 1 to 720) and then deleted automatically. Set it in `.env` and restart.
@@ -356,7 +373,7 @@ when, and what the page showed.
 **Does it upload anything?**
 No telemetry. The service only talks to the osu! API (to get a token and look up the beatmap by its checksum)
 and to the beatmap mirrors (`BEATMAP_MIRRORS` plus `mirrors.fallback`) (to download the `.osz`), and to osu!'s cover server `assets.ppy.sh`
-(for the cover of a beatmap in your history that the server no longer has; it only receives the beatmapset id, and
+(for the cover of a beatmap in your list that the server no longer has; it only receives the beatmapset id, and
 `{ "covers": { "enabled": false } }` in `config/local.json` turns this off). Replays and videos stay on your
 machine and are deleted after 24 hours (`VIDEO_RETENTION_HOURS`). Diagnostics reports are only shared if you share them, or if you set
 `REPORT_WEBHOOK_URL` (then a redacted report goes to that Discord webhook after each render), see
@@ -611,10 +628,10 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | `PUT /api/queue` | JSON `{ "order": ["<id>", …] }`: the order of your own waiting renders. |
 | `GET /api/renders/:id/scene` | What the page draws a render from: the objects, combo colours and background flag of its beatmap, `play` (score, accuracy, max combo and cursor of the replay, or `null` when the replay is gone) and `timeline` (where the video starts in the song). Error `SCENE_UNAVAILABLE` (404) when the server no longer has the map. |
 | `GET /api/renders/:id/background` | The background picture of that beatmap, or `SCENE_UNAVAILABLE` (404). |
-| `GET /api/renders/:id/thumb` | A small picture of that beatmap's background, or its cover, or `NOT_FOUND` (404). |
+| `GET /api/renders/:id/thumb` | What a list shows of that beatmap: its background, or its cover from osu!, or `NOT_FOUND` (404). |
 | `GET /api/renders/:id/cover/:size` | The beatmapset's cover from osu!, kept on the server after the first request. `:size` is `band` (wide) or `page` (large). `NOT_FOUND` (404) when there is none or `covers.enabled` is off. |
-| `GET /api/renders?limit=N` | Your renders (same client address only, unfinished ones first, default 20, max 200): `{ "renders": [{ "id", "status", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `estimateMs` is how long the render will take, from earlier ones with the same resolution and speed, or `null`. |
-| `DELETE /api/renders/:id/files` | Deletes the video, replay and log of your own finished render now; the history entry stays. Error `RENDER_ACTIVE` (409) while it is still running. A deleted video returns `RENDER_EXPIRED` (410). |
+| `GET /api/renders?limit=N` | Your renders (same client address only, unfinished ones first, default 20, max 200): `{ "renders": [{ "id", "status", "fileName", "createdAt", "completedAt", "expiresAt", "beatmap": { "id", "beatmapsetId", "title", "artist", "version" }, "player", "mods", "resolution", "encoder", "renderMs", "avgSpeed", "speed", "eta", "estimateMs", "options", "queuePosition", "videoAvailable", "filesDeleted", "error", "previewUrl", "videoBytes" }] }`. `fileName` is the name of the uploaded replay. `estimateMs` is how long the render will take, from earlier ones with the same resolution and speed or from the one that runs, or `null`. |
+| `DELETE /api/renders/:id/files` | Deletes the video, replay and log of your own finished render now; the entry stays in the list. Error `RENDER_ACTIVE` (409) while it is still running. A deleted video returns `RENDER_EXPIRED` (410). |
 | `GET /api/skins` | Installed skins: `{ "skins": [{ "name" }] }`, built-in `default` first. |
 | `GET /api/skins/:name` | What an installed skin looks like: `{ "colors", "sliderBorder", "sliderTrack", "overlap", "comboOverlap", "elements", "sounds" }`; `elements` maps each picture the skin brings to its density (1, or 2 for `@2x`), `sounds` lists the sounds it brings. |
 | `GET /api/skins/:name/:element` | One of those pictures, for example `hitcircle`. |
@@ -646,7 +663,7 @@ per render, 120 uploads per minute and 100 unfinished jobs per client (`queue` i
   protects `/api/*`; the web page has a field for it. Use HTTPS (a reverse proxy) if the token crosses a network
   you do not trust. The signed, short-lived `previewUrl` video links are the only way to reach an `/api` route
   without the token.
-- Everyone who has the token is trusted. History and limits go by client address. Behind a reverse proxy on the
+- Everyone who has the token is trusted. The list of renders and the limits go by client address. Behind a reverse proxy on the
   same machine that is the address the proxy adds to `X-Forwarded-For`; visitors who come through a proxy on
   another machine count as one client.
 - The page is served with a strict Content-Security-Policy: scripts, styles and requests are same-origin only,
