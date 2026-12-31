@@ -31,7 +31,7 @@ export interface AppConfig {
     minIntervalMs: number;
     autoLogTailBytes: { failed: number; completed: number };
   };
-  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number; maxSoundBytes: number; maxIniBytes: number };
+  skins: { maxOskBytes: number; maxExtractedBytes: number; maxEntries: number; maxNameLength: number; maxSoundBytes: number; maxIniBytes: number; uploadsPerMinute: number };
   update: {
     enabled: boolean;
     checkOnStartup: boolean;
@@ -48,7 +48,11 @@ export interface AppConfig {
     notesMaxItems: number;
     notesItemChars: number;
   };
+  /** Limits of the queue; estimateFrom: how many finished renders the time estimates are taken from. */
+  queue: { perClient: number; uploadsPerMinute: number; parallelMaps: number; maxParallelRenders: number; estimateFrom: number };
   history: { defaultLimit: number; maxLimit: number };
+  /** Small pictures of the maps' own backgrounds, kept for the history. */
+  thumbs: { width: number; height: number; timeoutMs: number };
   localSongs: { autoDetect: boolean; maxFiles: number; progressEvery: number };
   /** .osz download URLs (`{id}` = beatmapset id) tried after the ones in BEATMAP_MIRRORS. */
   /** Attempts per mirror on connection errors, the pause between them, the TCP+TLS connect limit and one download's limit. */
@@ -88,7 +92,7 @@ export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CO
 }
 
 export function validateAppConfig(value: unknown): AppConfig {
-  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
+  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'queue', 'history', 'thumbs', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
   const encoders = object(root.encoders, 'encoders', ['autoOrder', 'selfTest']);
   const autoOrder = object(encoders.autoOrder, 'encoders.autoOrder');
   if (!('default' in autoOrder)) throw configError('encoders.autoOrder.default', 'is required');
@@ -102,11 +106,13 @@ export function validateAppConfig(value: unknown): AppConfig {
   const reportWebhook = object(root.reportWebhook, 'reportWebhook',
     ['username', 'timeoutMs', 'retryAfterCapMs', 'minIntervalMs', 'autoLogTailBytes']);
   const autoLogTail = object(reportWebhook.autoLogTailBytes, 'reportWebhook.autoLogTailBytes', ['failed', 'completed']);
-  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength', 'maxSoundBytes', 'maxIniBytes']);
+  const skins = object(root.skins, 'skins', ['maxOskBytes', 'maxExtractedBytes', 'maxEntries', 'maxNameLength', 'maxSoundBytes', 'maxIniBytes', 'uploadsPerMinute']);
   const update = object(root.update, 'update', ['enabled', 'checkOnStartup', 'repo', 'checkIntervalMs', 'apiTimeoutMs',
     'downloadTimeoutMs', 'maxDownloadBytes', 'maxExtractedBytes', 'maxEntries', 'downloadHosts',
     'notesMaxChars', 'notesMaxItems', 'notesItemChars']);
+  const queue = object(root.queue, 'queue', ['perClient', 'uploadsPerMinute', 'parallelMaps', 'maxParallelRenders', 'estimateFrom']);
   const history = object(root.history, 'history', ['defaultLimit', 'maxLimit']);
+  const thumbs = object(root.thumbs, 'thumbs', ['width', 'height', 'timeoutMs']);
   const localSongs = object(root.localSongs, 'localSongs', ['autoDetect', 'maxFiles', 'progressEvery']);
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
   const preview = object(root.preview, 'preview', ['ttlSeconds']);
@@ -164,6 +170,7 @@ export function validateAppConfig(value: unknown): AppConfig {
       maxNameLength: integer(skins.maxNameLength, 'skins.maxNameLength', 1),
       maxSoundBytes: integer(skins.maxSoundBytes, 'skins.maxSoundBytes', 1),
       maxIniBytes: integer(skins.maxIniBytes, 'skins.maxIniBytes', 1),
+      uploadsPerMinute: integer(skins.uploadsPerMinute, 'skins.uploadsPerMinute', 1),
     },
     update: {
       enabled: boolean(update.enabled, 'update.enabled'),
@@ -179,6 +186,18 @@ export function validateAppConfig(value: unknown): AppConfig {
       notesMaxChars: integer(update.notesMaxChars, 'update.notesMaxChars', 1),
       notesMaxItems: integer(update.notesMaxItems, 'update.notesMaxItems', 0),
       notesItemChars: integer(update.notesItemChars, 'update.notesItemChars', 2),
+    },
+    queue: {
+      perClient: integer(queue.perClient, 'queue.perClient', 1),
+      uploadsPerMinute: integer(queue.uploadsPerMinute, 'queue.uploadsPerMinute', 1),
+      parallelMaps: integer(queue.parallelMaps, 'queue.parallelMaps', 1),
+      maxParallelRenders: integer(queue.maxParallelRenders, 'queue.maxParallelRenders', 1),
+      estimateFrom: integer(queue.estimateFrom, 'queue.estimateFrom', 1),
+    },
+    thumbs: {
+      width: integer(thumbs.width, 'thumbs.width', 16),
+      height: integer(thumbs.height, 'thumbs.height', 16),
+      timeoutMs: integer(thumbs.timeoutMs, 'thumbs.timeoutMs', 100),
     },
     history: {
       defaultLimit: integer(history.defaultLimit, 'history.defaultLimit', 1),
