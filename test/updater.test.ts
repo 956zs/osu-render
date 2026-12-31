@@ -391,7 +391,7 @@ test('apply refuses when there is nothing newer', async () => {
   });
 });
 
-const auth = settings.authToken ? { authorization: `Bearer ${settings.authToken}` } : {};
+const auth: Record<string, string> = settings.authToken ? { authorization: `Bearer ${settings.authToken}` } : {};
 
 async function withUpdateServer(updater: Updater, run: (app: Awaited<ReturnType<typeof createHttpServer>>) => Promise<void>): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-update-http-'));
