@@ -221,6 +221,17 @@ test('the list says how long a waiting render will take once there is something 
   });
 });
 
+test('until a render has finished, the one that runs says how long the others will take', async () => {
+  await withServer(async ({ send, add, database }) => {
+    await add('rendering');
+    const [same, other] = [await add('queued'), await add('queued')];
+    database.updateOptions(other, { ...SMALL, resolution: '1080p' });
+    const rows = (await send('GET', '/api/renders')).json().renders as Array<{ id: string; estimateMs: number | null }>;
+    const estimate = (id: string) => rows.find((row) => row.id === id)?.estimateMs;
+    assert.deepEqual([estimate(same), estimate(other)], [30_000, null], '90 s at three times the speed; nothing is known about 1080p');
+  }, { queue: { liveStats: () => ({ speed: 3, eta: '10s' }) } } as unknown as Partial<HttpDependencies>);
+});
+
 test('the list knows the file of a render before and without its map, also after another try', async () => {
   await withServer(async ({ app, send, add, database }) => {
     const upload = async (fileName: string) => app.inject({

@@ -483,9 +483,10 @@ async function listHistory(request: FastifyRequest, dependencies: SignedDependen
   const raw = (request.query as { limit?: unknown }).limit;
   const requested = typeof raw === 'string' && /^\d{1,6}$/.test(raw) ? Number(raw) : defaultLimit;
   const limit = Math.min(maxLimit, Math.max(1, requested));
-  const estimate = estimator(dependencies);
+  const rows = dependencies.database.rendersForClient(clientKeyFor(request), limit);
+  const estimate = estimator(dependencies, rows);
   return {
-    renders: await Promise.all(dependencies.database.rendersForClient(clientKeyFor(request), limit).map(async (row) => ({
+    renders: await Promise.all(rows.map(async (row) => ({
       ...serializeHistory(row),
       ...liveStats(row, dependencies),
       options: parseRenderOptions(row.options_json),
@@ -504,15 +505,23 @@ function liveStats(row: RenderRow, dependencies: HttpDependencies): { speed: num
   return { speed: stats?.speed ?? null, eta: stats?.eta ?? null };
 }
 
-/** How long a render will take in all, from earlier ones of the same size and speed. Null while nobody can know. */
-function estimator({ database }: HttpDependencies): (row: RenderRow) => number | null {
+/**
+ * How long a render will take in all, from earlier ones of the same size and speed, or else from how fast danser is with
+ * one of `rows` right now. Null while nobody can know.
+ */
+function estimator(dependencies: HttpDependencies, rows: readonly RenderRow[]): (row: RenderRow) => number | null {
+  const kindOf = (row: RenderRow): string => `${row.height} ${parseRenderOptions(row.options_json).speedProfile}`;
   const rates = new Map<string, number | null>();
+  const running = (kind: string): number | null => {
+    const speed = rows.map((row) => (kindOf(row) === kind ? liveStats(row, dependencies).speed : null)).find((value) => value);
+    return speed ? 1 / speed : null;
+  };
   return (row) => {
     if (!row.beatmap_length) return null;
+    const kind = kindOf(row);
     const { speedProfile } = parseRenderOptions(row.options_json);
-    const key = `${row.height} ${speedProfile}`;
-    if (!rates.has(key)) rates.set(key, database.renderRate(row.height, speedProfile, appConfig.queue.estimateFrom));
-    const rate = rates.get(key);
+    if (!rates.has(kind)) rates.set(kind, dependencies.database.renderRate(row.height, speedProfile, appConfig.queue.estimateFrom) ?? running(kind));
+    const rate = rates.get(kind);
     return rate ? Math.round(row.beatmap_length / modsRate(row.mods ?? '') * rate * 1000) : null;
   };
 }
