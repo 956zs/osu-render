@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { appConfig } from './app-config.js';
@@ -11,6 +11,8 @@ import type { Paths, RenderRow } from './types.js';
 import { buildDanserPatch, parseRenderOptions } from './render-options.js';
 import type { PluginHost } from './plugins/host.js';
 import { log } from './logger.js';
+import { lastSceneMs } from './danser-timeline.js';
+import { useEndAsThumbnail } from './thumbnail.js';
 import { VIDEO_CHECK_TIMEOUT_MS, hasPictureAndSound, videoCheckArgs } from './video-check.js';
 
 const execFileAsync = promisify(execFile);
@@ -103,6 +105,7 @@ export class DanserRenderer {
       const speed = await this.runDanser(job.id, active, tools, args, onProgress);
       await access(danserOutput);
       await this.runPlugins(job, active, danserOutput, tools);
+      await this.makeThumbnail(job, active, danserOutput, tools);
       await renameWithRetry(danserOutput, partOutput);
       await this.validateVideo(tools, partOutput);
       await renameWithRetry(partOutput, finalOutput);
@@ -139,6 +142,22 @@ export class DanserRenderer {
       if (active.abort.signal.aborted) throw error;
       // the host isolates each plugin; this is the host itself failing (e.g. no ffprobe): keep danser's video
       log('warn', 'plugin_stage_failed', { component: 'render', jobId: job.id, error: redactText(String(error)) });
+    }
+  }
+
+  /** A video without the picture in front is a good video: a problem here is only logged. */
+  private async makeThumbnail(job: RenderRow, active: ActiveRender, video: string, tools: DanserTools): Promise<void> {
+    const options = parseRenderOptions(job.options_json);
+    if (!options.endAsThumbnail) return;
+    try {
+      const settings: unknown = await readFile(this.options.paths.danserSettings, 'utf8').then(JSON.parse).catch(() => null);
+      await useEndAsThumbnail({
+        video, tools, platform: this.platform, encoder: job.encoder, speedProfile: options.speedProfile, signal: active.abort.signal,
+        workDir: temporaryFolder(this.options.paths, job.id), beforeEndMs: lastSceneMs(settings, options.showResultsScreen),
+      });
+    } catch (error) {
+      if (active.abort.signal.aborted) throw error;
+      log('warn', 'thumbnail_failed', { component: 'render', jobId: job.id, error: redactText(String(error)) });
     }
   }
 
@@ -239,10 +258,15 @@ export class DanserRenderer {
   private async cleanupOutputs(jobId: string): Promise<void> {
     await Promise.all([
       rm(path.join(this.options.paths.danserOutput, `${jobId}.mp4`), RM_RETRY),
-      rm(path.join(this.options.paths.danserOutput, `${jobId}_temp`), RM_RETRY),
+      rm(temporaryFolder(this.options.paths, jobId), RM_RETRY),
       rm(path.join(this.options.paths.videos, `${jobId}.mp4.part`), RM_RETRY),
     ]);
   }
+}
+
+/** danser's own folder for a render. It is free again once danser has ended. */
+function temporaryFolder(paths: Paths, jobId: string): string {
+  return path.join(paths.danserOutput, `${jobId}_temp`);
 }
 
 export function buildDanserArguments(job: RenderRow, settingsName = 'service'): string[] {

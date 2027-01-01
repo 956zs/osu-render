@@ -10,6 +10,10 @@ import type { ModSettings } from './replay.js';
 const DANSER_UPDATE_MS = 1;
 /** danser record mode forces LeadInTime 0 and waits max(LeadInTime, 1 s) before the map starts. */
 const DANSER_MIN_LEAD_IN_MS = 1000;
+/** danser renders this much after the map's end or the results screen. */
+const DANSER_TAIL_MS = 100;
+/** Far enough from the fade that nothing of it can be seen yet. */
+const BEFORE_FADE_MS = 250;
 
 /** What danser's start time depends on in a .osu file. */
 export interface OsuTiming {
@@ -137,6 +141,18 @@ export function danserLeadIn(settings: unknown): Pick<DanserTimingInput, 'leadIn
       durationS: typeof seizure.Duration === 'number' && Number.isFinite(seizure.Duration) ? seizure.Duration : 5,
     },
   };
+}
+
+/**
+ * How long before the end of danser's video its last scene can be seen in full: the results screen, or without it the
+ * last moment of play before the picture fades out. danser ends 100 ms after either of them (app/states/player.go).
+ */
+export function lastSceneMs(settings: unknown, resultsScreen: boolean): number {
+  const gameplay = isRecord(settings) && isRecord(settings.Gameplay) ? settings.Gameplay : {};
+  const playfield = isRecord(settings) && isRecord(settings.Playfield) ? settings.Playfield : {};
+  const seconds = (value: unknown, min: number): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(min, value) : 5);
+  if (!resultsScreen) return DANSER_TAIL_MS + seconds(playfield.FadeOutTime, 0) * 1000 + BEFORE_FADE_MS;
+  return DANSER_TAIL_MS + Math.min(2000, (seconds(gameplay.ResultsScreenTime, 1) + 1) * 500);
 }
 
 function clamp(value: number, min: number, max: number): number {

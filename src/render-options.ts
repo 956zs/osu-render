@@ -49,6 +49,8 @@ export interface RenderOptions {
   readonly showScoreboard: boolean;
   readonly showMods: boolean;
   readonly showResultsScreen: boolean;
+  /** The video starts with its last scene for two frames: chats show the first picture as the thumbnail. */
+  readonly endAsThumbnail: boolean;
   readonly showApproachCircles: boolean;
   readonly showComboNumbers: boolean;
   readonly showSliderEndCircles: boolean;
@@ -170,6 +172,7 @@ export const DEFAULT_RENDER_OPTIONS: Readonly<RenderOptions> = Object.freeze({
   showScoreboard: true,
   showMods: true,
   showResultsScreen: true,
+  endAsThumbnail: true,
   showApproachCircles: true,
   showComboNumbers: true,
   showSliderEndCircles: true,
@@ -183,7 +186,7 @@ const BOOLEAN_OPTIONS = [
   'cursorRainbow', 'cursorGlow', 'cursorRipples', 'cursorSmoke',
   'useSkinColors', 'useBeatmapColors', 'useSkinCursor', 'showScore', 'showHpBar', 'showComboCounter',
   'showHitErrorMeter', 'showPpCounter', 'showHitCounter', 'showStrainGraph',
-  'showKeyOverlay', 'showScoreboard', 'showMods', 'showResultsScreen',
+  'showKeyOverlay', 'showScoreboard', 'showMods', 'showResultsScreen', 'endAsThumbnail',
   'showApproachCircles', 'showComboNumbers', 'showSliderEndCircles',
   'showSliderFollowCircle', 'showSliderScorePoints',
 ] as const;
@@ -250,6 +253,7 @@ export function parseRenderOptions(value: string | undefined): Readonly<RenderOp
     showScoreboard: booleanOption(input, 'showScoreboard'),
     showMods: booleanOption(input, 'showMods'),
     showResultsScreen: booleanOption(input, 'showResultsScreen'),
+    endAsThumbnail: booleanOption(input, 'endAsThumbnail'),
     showApproachCircles: booleanOption(input, 'showApproachCircles'),
     showComboNumbers: booleanOption(input, 'showComboNumbers'),
     showSliderEndCircles: booleanOption(input, 'showSliderEndCircles'),
