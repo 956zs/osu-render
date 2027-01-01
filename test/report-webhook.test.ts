@@ -28,7 +28,7 @@ function fakeReport(overrides: Partial<DiagnosticsReport> = {}): DiagnosticsRepo
     storage: { freeBytes: 1 },
     renders: [{
       index: 1, status: 'failed', encoder: 'h264_nvenc', width: 1920, height: 1080, createdAt: 1, startedAt: 1000,
-      completedAt: 13300, renderMs: 12300, errorCode: 'RENDER_FAILED', errorDetail: null, avgSpeed: null, speedProfile: 'balanced', resolution: '1080p',
+      completedAt: 13300, renderMs: 12300, errorCode: 'RENDER_FAILED', errorDetail: null, avgSpeed: null, speedProfile: 'balanced', resolution: '1080p', battle: null,
       logTail: 'nvenc init failed',
     }],
     errors: [],

@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { constants, access, copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import multipart from '@fastify/multipart';
 import { limits, settings } from './config.js';
 import { AppError, StorageLowError, publicError } from './errors.js';
 import { parseReplayFile } from './replay.js';
+import { checkBattle } from './battle.js';
 import type { RenderDatabase } from './database.js';
 import type { RenderQueue } from './queue.js';
 import type { StorageManager } from './storage.js';
@@ -47,6 +48,7 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/scene.js': ['scene.js', 'text/javascript; charset=utf-8'],
   '/queue.js': ['queue.js', 'text/javascript; charset=utf-8'],
+  '/battle.js': ['battle.js', 'text/javascript; charset=utf-8'],
   '/practice.js': ['practice.js', 'text/javascript; charset=utf-8'],
   '/skin-parts.js': ['skin-parts.js', 'text/javascript; charset=utf-8'],
   '/skin-sounds.js': ['skin-sounds.js', 'text/javascript; charset=utf-8'],
@@ -55,6 +57,8 @@ const PAGE_FILES: Readonly<Record<string, readonly [string, string]>> = Object.f
   '/mona-sans.woff2': ['mona-sans.woff2', 'font/woff2'],
 });
 const JOB_ID = /^[a-f0-9-]{36}$/i;
+/** Two replays and the options. */
+const BATTLE_PARTS = { files: 2, fields: 3, parts: 3 };
 const VIDEO_ROUTE = '/api/renders/:id/video';
 
 export interface HttpDependencies {
@@ -188,6 +192,7 @@ export async function createHttpServer(dependencies: HttpDependencies): Promise<
   app.get('/api/renders/:id/cover/:size', async (request, reply) => sendFile(reply, await renderCover(request, dependencies), 'private, max-age=86400'));
   app.get('/api/renders/:id/thumb', async (request, reply) => sendFile(reply, await renderThumb(request, dependencies), 'private, max-age=3600'));
   app.patch('/api/renders/:id', async (request) => changeRender(request, dependencies));
+  app.post('/api/battles', async (request) => createBattle(request, dependencies));
   app.post('/api/renders/:id/again', async (request) => renderAgain(request, dependencies));
   app.put('/api/queue', async (request) => reorderQueue(request, dependencies));
   app.patch('/api/queue', async (request) => changeQueue(request, dependencies));
@@ -207,12 +212,43 @@ async function createRender(request: FastifyRequest, dependencies: HttpDependenc
   if (!upload.filename.toLowerCase().endsWith('.osr')) throw new AppError('INVALID_REPLAY', 'Only .osr files are accepted.', 400);
   const { id, replayPath } = await newReplay(dependencies);
   try {
-    const { createWriteStream } = await import('node:fs');
     await pipeline(upload.file, createWriteStream(replayPath, { flags: 'wx', mode: 0o600 }));
     const options = await checkedOptions(renderOptionsFrom(upload.fields), dependencies);
     return await startRender({ id, replayPath, clientKey, encoder, options, fileName: replayName(upload.filename) }, dependencies);
   } catch (error) {
     await rm(replayPath, { force: true });
+    throw error;
+  }
+}
+
+/** Multipart: `replay` and `rival` (each a file, or the id of an own render that still has its replay), and `options`. */
+async function createBattle(request: FastifyRequest, dependencies: HttpDependencies): Promise<object> {
+  const clientKey = clientKeyFor(request);
+  enforceUploadRate(`replay ${clientKey}`, appConfig.queue.uploadsPerMinute);
+  const encoder = await guardQueue(clientKey, dependencies);
+  const { id, replayPath, rivalPath } = await newReplay(dependencies);
+  const paths: Readonly<Record<string, string>> = { replay: replayPath, rival: rivalPath };
+  const names = new Map<string, string | null>();
+  let wanted: unknown;
+  try {
+    for await (const part of request.parts({ limits: BATTLE_PARTS })) {
+      const target = Object.hasOwn(paths, part.fieldname) && !names.has(part.fieldname) ? paths[part.fieldname] : undefined;
+      if (part.type === 'file') {
+        if (!target || !part.filename.toLowerCase().endsWith('.osr')) throw new AppError('INVALID_REPLAY', 'Only .osr files are accepted, as replay and rival.', 400);
+        await pipeline(part.file, createWriteStream(target, { flags: 'wx', mode: 0o600 }));
+        names.set(part.fieldname, replayName(part.filename));
+      } else if (target) {
+        const earlier = ownRenderById(String(part.value), clientKey, dependencies);
+        await copyReplay(earlier.files_deleted_at ? null : earlier.replay_path, target);
+        names.set(part.fieldname, earlier.file_name ?? null);
+      } else if (part.fieldname === 'options' && wanted === undefined) wanted = { options: part };
+      else throw new AppError('INVALID_OPTIONS', 'Send replay, rival and options, each of them once.', 400);
+    }
+    if (names.size < 2) throw new AppError('INVALID_REPLAY', 'A battle needs two replays.', 400);
+    const options = await checkedOptions(renderOptionsFrom((wanted ?? {}) as Record<string, unknown>), dependencies);
+    return await startRender({ id, replayPath, rivalPath, clientKey, encoder, options, fileName: names.get('replay') }, dependencies);
+  } catch (error) {
+    await Promise.all([rm(replayPath, { force: true }), rm(rivalPath, { force: true })]);
     throw error;
   }
 }
@@ -227,20 +263,25 @@ async function renderAgain(request: FastifyRequest, dependencies: HttpDependenci
   enforceUploadRate(`replay ${clientKey}`, appConfig.queue.uploadsPerMinute);
   const earlier = ownRender(request, dependencies);
   if (!FINISHED.includes(earlier.status)) throw new AppError('RENDER_ACTIVE', 'This render has not ended yet.', 409);
-  if (earlier.files_deleted_at || !await access(earlier.replay_path, constants.R_OK).then(() => true, () => false)) {
-    throw replayGone();
-  }
+  if (earlier.files_deleted_at) throw replayGone();
+  await access(earlier.replay_path, constants.R_OK).catch(() => { throw replayGone(); });
   const encoder = await guardQueue(clientKey, dependencies);
   const options = await checkedOptions(bodyOptions(request) ?? parseRenderOptions(earlier.options_json), dependencies);
-  const { id, replayPath } = await newReplay(dependencies);
+  const { id, replayPath, rivalPath } = await newReplay(dependencies);
+  const battle = Boolean(earlier.rival_path);
   try {
-    await copyFile(earlier.replay_path, replayPath, constants.COPYFILE_EXCL);
-    return await startRender({ id, replayPath, clientKey, encoder, options, fileName: earlier.file_name }, dependencies, earlier.id);
+    await copyReplay(earlier.replay_path, replayPath);
+    if (battle) await copyReplay(earlier.rival_path, rivalPath);
+    return await startRender({ id, replayPath, rivalPath: battle ? rivalPath : null, clientKey, encoder, options, fileName: earlier.file_name }, dependencies, earlier.id);
   } catch (error) {
-    await rm(replayPath, { force: true });
-    if ((error as { code?: string }).code === 'ENOENT') throw replayGone();
+    await Promise.all([rm(replayPath, { force: true }), rm(rivalPath, { force: true })]);
     throw error;
   }
+}
+
+async function copyReplay(from: string | null | undefined, to: string): Promise<void> {
+  if (!from) throw replayGone();
+  await copyFile(from, to, constants.COPYFILE_EXCL).catch((error: NodeJS.ErrnoException) => { throw error.code === 'ENOENT' ? replayGone() : error; });
 }
 
 function replayGone(): AppError {
@@ -320,26 +361,28 @@ export function replayName(fileName: string): string | null {
   return fileName.replace(/^.*[\\/]/, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 255) || null;
 }
 
-async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; replayPath: string }> {
+async function newReplay(dependencies: HttpDependencies): Promise<{ id: string; replayPath: string; rivalPath: string }> {
   const id = randomUUID();
   await mkdir(dependencies.paths.replays, { recursive: true });
-  return { id, replayPath: path.join(dependencies.paths.replays, `${id}.osr`) };
+  const { replays } = dependencies.paths;
+  return { id, replayPath: path.join(replays, `${id}.osr`), rivalPath: path.join(replays, `${id}.rival.osr`) };
 }
 
 /** `replaces`: the failed or cancelled render that this one takes the place of. */
 async function startRender(
-  render: { id: string; replayPath: string; clientKey: string; encoder: string; options: Readonly<RenderOptions>; fileName?: string | null },
+  render: { id: string; replayPath: string; rivalPath?: string | null; clientKey: string; encoder: string; options: Readonly<RenderOptions>; fileName?: string | null },
   dependencies: HttpDependencies, replaces?: string,
 ): Promise<object> {
   const { database } = dependencies;
-  const metadata = await parseReplayFile(render.replayPath);
+  const [metadata, rival] = render.rivalPath ? checkBattle(await readFile(render.replayPath), await readFile(render.rivalPath))
+    : [await parseReplayFile(render.replayPath)];
   if (metadata.playMode !== 0) throw new AppError('UNSUPPORTED_MODE', 'Only osu!standard replays are supported.', 400);
   // Asked again: other requests may have come in since the first time, and from here on nothing waits.
   refuseWhenFull(render.clientKey, dependencies);
   if (replaces && database.getRender(replaces)?.replaced_by) throw new AppError('RENDER_ACTIVE', 'This render was already started again.', 409);
   database.createRender(render);
   if (replaces) database.markReplaced(replaces, render.id);
-  await dependencies.queue.enqueue(render.id, metadata);
+  await dependencies.queue.enqueue(render.id, metadata, rival);
   return { id: render.id, status: 'resolving' };
 }
 
@@ -372,7 +415,6 @@ async function uploadSkin(request: FastifyRequest, dependencies: HttpDependencie
   const skinsDir = skinsDirOf(dependencies);
   const archive = await skinUploadPath(skinsDir);
   try {
-    const { createWriteStream } = await import('node:fs');
     try {
       await pipeline(upload.file, createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
     } catch (error) {
@@ -439,8 +481,12 @@ function renderOf(request: FastifyRequest, dependencies: HttpDependencies): Rend
 
 /** The render in the address when it is this client's own. Other clients' renders look the same as missing ones. */
 function ownRender(request: FastifyRequest, dependencies: HttpDependencies): RenderRow {
-  const found = dependencies.database.getRender(routeId(request));
-  return requireRender(found?.client_key === clientKeyFor(request) ? found : undefined);
+  return ownRenderById(routeId(request), clientKeyFor(request), dependencies);
+}
+
+function ownRenderById(id: string, clientKey: string, dependencies: HttpDependencies): RenderRow {
+  const found = dependencies.database.getRender(id);
+  return requireRender(found?.client_key === clientKey ? found : undefined);
 }
 
 function sceneSources(dependencies: HttpDependencies): SceneSources {
@@ -542,10 +588,11 @@ function estimator(dependencies: HttpDependencies, rows: readonly RenderRow[]): 
   return (row) => {
     if (!row.beatmap_length) return null;
     const kind = kindOf(row);
-    const { speedProfile } = parseRenderOptions(row.options_json);
+    const { speedProfile, battleView } = parseRenderOptions(row.options_json);
     if (!rates.has(kind)) rates.set(kind, dependencies.database.renderRate(row.height, speedProfile, appConfig.queue.estimateFrom) ?? running(kind));
     const rate = rates.get(kind);
-    return rate ? Math.round(row.beatmap_length / modsRate(row.mods ?? '') * rate * 1000) : null;
+    const times = row.rival_path && battleView === 'split' ? appConfig.battle.splitPercent / 100 : 1;
+    return rate ? Math.round(row.beatmap_length / modsRate(row.mods ?? '') * rate * times * 1000) : null;
   };
 }
 
@@ -586,7 +633,7 @@ function isSignedVideoRequest(request: FastifyRequest): boolean {
 export function contentDisposition(type: 'inline' | 'attachment', row: RenderRow): string {
   const fallback = `${type}; filename="${row.id}.mp4"`;
   if (!row.beatmap_title) return fallback;
-  const name = `${row.beatmap_artist ? `${row.beatmap_artist} - ` : ''}${row.beatmap_title}${row.beatmap_version ? ` [${row.beatmap_version}]` : ''}`
+  const name = `${row.beatmap_artist ? `${row.beatmap_artist} - ` : ''}${row.beatmap_title}${row.beatmap_version ? ` [${row.beatmap_version}]` : ''}${row.rival_path ? ` (${row.player_name} vs ${row.rival_player})` : ''}`
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_').trim().slice(0, 150);
   if (!name) return fallback;
   const encoded = encodeURIComponent(`${name}.mp4`).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -695,17 +742,22 @@ async function videoBytes(row: RenderRow): Promise<number | null> {
   return row.video_path ? stat(row.video_path).then((info) => info.size, () => null) : null;
 }
 
+/** The second player of a battle. */
+function rivalOf(row: RenderRow): object | null {
+  return row.rival_path ? { player: row.rival_player ?? null, mods: row.rival_mods ?? null } : null;
+}
+
 function serializeHistory(row: RenderRow): object {
   const deleted = filesDeleted(row);
   return {
     id: row.id, status: row.status, progress: row.progress, fileName: row.file_name ?? null,
     createdAt: row.created_at, completedAt: row.completed_at, expiresAt: row.expires_at,
     beatmap: row.beatmap_checksum || row.beatmap_title ? {
-      id: row.beatmap_id, beatmapsetId: row.beatmapset_id,
+      id: row.beatmap_id, beatmapsetId: row.beatmapset_id, checksum: row.beatmap_checksum,
       title: row.beatmap_title ?? null, artist: row.beatmap_artist ?? null, version: row.beatmap_version ?? null,
       creator: row.beatmap_creator ?? null, length: row.beatmap_length ?? null,
     } : null,
-    player: row.player_name, mods: row.mods,
+    player: row.player_name, mods: row.mods, playedAt: row.played_at ?? null, rival: rivalOf(row),
     resolution: `${row.height}p`, encoder: row.encoder,
     renderMs: renderMs(row), avgSpeed: avgSpeed(row),
     videoAvailable: videoAvailable(row),
@@ -718,7 +770,7 @@ function serializeRender(row: RenderRow, queuePosition: number | null): object {
   return {
     id: row.id, status: row.status, progress: row.progress,
     queuePosition: row.status === 'queued' ? queuePosition : 0,
-    player: row.player_name,
+    player: row.player_name, playedAt: row.played_at ?? null, rival: rivalOf(row),
     beatmap: row.beatmap_id || row.beatmap_title ? {
       id: row.beatmap_id, beatmapsetId: row.beatmapset_id, checksum: row.beatmap_checksum,
       title: row.beatmap_title ?? null, artist: row.beatmap_artist ?? null, version: row.beatmap_version ?? null,

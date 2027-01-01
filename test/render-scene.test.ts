@@ -59,6 +59,18 @@ test('puts map, replay and timeline of a render together', async () => {
   });
 });
 
+test('a battle has the cursor of the second player too, on the map as the first one plays it', async () => {
+  await withFiles(async ({ directory, map, row }) => {
+    const rival = path.join(directory, 'rival.osr');
+    await writeFile(rival, buildReplay({ player: 'rival', input: REPLAY_INPUT }));
+    const read = (more: Partial<RenderRow>) => readRenderScene({ ...row, ...more }, { findBeatmapFile: async () => map }, LIMITS);
+    assert.equal((await read({})).rival, null);
+    assert.deepEqual((await read({ rival_path: rival, rival_mods: 'HD' })).rival?.cursor, { t: [15, 31], x: [101, 110], y: [200, 210] });
+    assert.deepEqual((await read({ rival_path: rival, rival_mods: 'HDHR' })).rival?.cursor.y, [184, 174], 'HR turns the map upside down');
+    assert.equal((await read({ rival_path: path.join(directory, 'gone.osr'), rival_mods: '' })).rival, null);
+  });
+});
+
 test('draws an osu!lazer replay at the speed and with the circles the player set', async () => {
   await withFiles(async ({ map, row }) => {
     const read = async (scoreInfo: Buffer) => {

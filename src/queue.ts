@@ -8,6 +8,7 @@ import type { StorageManager } from './storage.js';
 import type { RenderFinishedEvent, RenderReporter, ReplayMetadata, RenderRow } from './types.js';
 import { log } from './logger.js';
 import { limits } from './config.js';
+import { parseReplayFile } from './replay.js';
 import { isHardwareEncoder, isSupportedEncoder } from './encoders.js';
 
 /** danser failures that a broken encoder can cause. */
@@ -50,15 +51,13 @@ export class RenderQueue {
     this.stopping = true;
   }
 
-  async enqueue(id: string, replay: ReplayMetadata): Promise<void> {
-    this.database.updateReplay(id, replay);
+  async enqueue(id: string, replay: ReplayMetadata, rival?: ReplayMetadata): Promise<void> {
+    this.database.updateReplay(id, replay, rival);
     void this.prepare(id, replay);
   }
 
   async recover(row: RenderRow): Promise<void> {
-    const replay = await import('./replay.js').then((module) => module.parseReplayFile(row.replay_path));
-    this.database.updateReplay(row.id, replay);
-    void this.prepare(row.id, replay);
+    await this.enqueue(row.id, await parseReplayFile(row.replay_path), row.rival_path ? await parseReplayFile(row.rival_path) : undefined);
   }
 
   liveStats(id: string): ProgressDetail | undefined {

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { RenderDatabase } from '../src/database.js';
-import { StorageManager } from '../src/storage.js';
+import { StorageManager, removeRenderFiles } from '../src/storage.js';
 import type { Paths, ReplayMetadata } from '../src/types.js';
 
 async function exists(file: string): Promise<boolean> {
@@ -35,6 +35,21 @@ test('low disk space evicts maps, but not the one of a waiting render, with or w
     const kept = await Promise.all(['local', 'online', 'unused', 'old'].map(async (checksum) => [checksum, await exists(folder(checksum))]));
     assert.deepEqual(Object.fromEntries(kept), { local: true, online: true, unused: false, old: false });
     assert.equal(database.findBeatmap('local')?.map_path, folder('local'));
+  } finally {
+    database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('the files of a battle are deleted together', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-storage-'));
+  const database = new RenderDatabase(path.join(directory, 'test.db'));
+  try {
+    const [replayPath, rivalPath] = [path.join(directory, 'a.osr'), path.join(directory, 'a.rival.osr')];
+    await Promise.all([replayPath, rivalPath].map((file) => writeFile(file, 'x')));
+    database.createRender({ id: 'a', replayPath, rivalPath, clientKey: 'c', encoder: 'libx264' });
+    await removeRenderFiles(database.getRender('a')!, { logs: directory });
+    assert.deepEqual(await Promise.all([replayPath, rivalPath].map(exists)), [false, false]);
   } finally {
     database.close();
     await rm(directory, { recursive: true, force: true });

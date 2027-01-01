@@ -117,7 +117,7 @@ test('GET /api/renders returns the requesting client history', async () => {
       '11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333',
     ]);
     const done = renders.find((render) => render.status === 'completed') as Record<string, unknown>;
-    assert.deepEqual(done.beatmap, { id: 5, beatmapsetId: 6, title: 'Title', artist: 'Artist', version: 'Hard', creator: 'Mapper', length: 151 });
+    assert.deepEqual(done.beatmap, { id: 5, beatmapsetId: 6, checksum: null, title: 'Title', artist: 'Artist', version: 'Hard', creator: 'Mapper', length: 151 });
     assert.equal(done.resolution, '1080p');
     assert.equal(done.encoder, 'h264_nvenc');
     assert.equal(done.videoAvailable, true);

@@ -444,8 +444,9 @@ test('updateSummary covers every update state', () => {
 test('renderSummary shows the speed profile after the average speed', () => {
   const render: RenderDiagnostics = {
     index: 1, status: 'completed', encoder: 'h264_amf', width: 1920, height: 1080, createdAt: 1, startedAt: 0, completedAt: 116_700,
-    renderMs: 116_700, errorCode: null, errorDetail: null, avgSpeed: 1.92, speedProfile: 'fast', resolution: '1080p',
+    renderMs: 116_700, errorCode: null, errorDetail: null, avgSpeed: 1.92, speedProfile: 'fast', resolution: '1080p', battle: null,
   };
+  assert.equal(renderSummary({ ...render, battle: 'split' }), 'completed (h264_amf, 1920x1080, 116.7 s, 1.92x avg, fast, battle split)');
   assert.equal(renderSummary(render), 'completed (h264_amf, 1920x1080, 116.7 s, 1.92x avg, fast)');
   assert.equal(renderSummary({ ...render, speedProfile: null, avgSpeed: null }), 'completed (h264_amf, 1920x1080, 116.7 s)');
   assert.equal(renderSummary({ ...render, status: 'failed', errorCode: 'RENDER_STALLED' }),
@@ -523,7 +524,7 @@ test('collectDiagnostics focuses a render: own log tail size and lookup beyond t
     await mkdir(logs, { recursive: true });
     const focusId = '44444444-4444-4444-8444-444444444444';
     const newerId = '55555555-5555-4555-8555-555555555555';
-    await writeFile(path.join(logs, `${focusId}.log`), `${'x'.repeat(100)}\nby FocusPlayer ok ${WEBHOOK_TOKEN}\n`);
+    await writeFile(path.join(logs, `${focusId}.log`), `${'x'.repeat(100)}\nby FocusPlayer vs TheRival ok ${WEBHOOK_TOKEN}\n`);
     await writeFile(path.join(logs, `${newerId}.log`), 'newer completed log\n');
     const options = {
       preflight: {
@@ -540,7 +541,7 @@ test('collectDiagnostics focuses a render: own log tail size and lookup beyond t
       skipProbes: 'auto_report' as const,
       focusRender: { id: focusId, logTailBytes: 80 },
     };
-    const focused = row({ id: focusId, status: 'completed', player_name: 'FocusPlayer', created_at: 1 });
+    const focused = row({ id: focusId, status: 'completed', player_name: 'FocusPlayer', rival_path: '/r/2.osr', rival_player: 'TheRival', created_at: 1 });
     const report = await collectDiagnostics({
       ...options,
       database: { recentRenders: () => [row({ id: newerId, status: 'completed', created_at: 2 })], getRender: (id) => (id === focusId ? focused : undefined) },
@@ -549,7 +550,8 @@ test('collectDiagnostics focuses a render: own log tail size and lookup beyond t
     assert.deepEqual(report.encoderProbes.map((probe) => probe.encoder), ['libx264']);
     assert.equal(report.focusRender, 2);
     assert.equal(report.renders[0].logTail, undefined);
-    assert.equal(report.renders[1].logTail, 'by <player> ok <secret>\n');
+    assert.equal(report.renders[1].logTail, 'by <player> vs <player> ok <secret>\n', 'neither player of a battle is named');
+    assert.ok(!/TheRival|FocusPlayer/.test(JSON.stringify(report)));
 
     const inRecent = await collectDiagnostics({ ...options, database: { recentRenders: () => [focused] } });
     assert.equal(inRecent.focusRender, 1);

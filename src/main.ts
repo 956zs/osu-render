@@ -20,6 +20,7 @@ import { parseWebhookUrl, webhookSecrets } from './webhook-url.js';
 import { UPDATE_EXIT_CODE, Updater } from './updater.js';
 import { appConfig } from './app-config.js';
 import { LocalSongsIndex, resolveSongsDirs } from './local-songs.js';
+import { addPlayTimes } from './play-times.js';
 import { findMatchingOsu } from './beatmap-resolver.js';
 import { loadPlugins } from './plugins/loader.js';
 import { PluginHost } from './plugins/host.js';
@@ -83,7 +84,7 @@ log('info', 'plugins_loaded', {
 const renderer = new DanserRenderer({
   danserBin: settings.danserBin, danserDir: settings.danserDir, settingsName: settings.danserSettingsName, paths,
   timeoutMs: limits.maxRenderMinutes * 60 * 1000,
-  plugins,
+  plugins, findBeatmapFile,
 });
 const reportWebhookUrl = parseWebhookUrl(settings.reportWebhookUrl);
 if (settings.reportWebhookUrl && !reportWebhookUrl) {
@@ -112,6 +113,7 @@ for (const interrupted of database.recoverInterrupted()) {
   try { await queue.recover(interrupted); } catch { database.markFailed(interrupted.id, 'INVALID_REPLAY', 'Interrupted job could not be recovered.'); }
 }
 queue.start();
+await addPlayTimes(database);
 void localSongs.scan(); // background: lookups use whatever is indexed so far
 const updater = new Updater({
   isBusy: () => database.activeCount() > 0,

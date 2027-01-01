@@ -31,22 +31,37 @@ export interface RenderScene extends BeatmapScene {
   background: boolean;
   /** Null once the replay file is gone (cancelled, failed or expired render). */
   play: ReplayPlay | null;
+  /** The second player of a battle, on the map as the first one plays it. Null for any other render. */
+  rival: ReplayPlay | null;
 }
 
-type SceneRow = Pick<RenderRow, 'beatmap_checksum' | 'mods' | 'options_json' | 'replay_path'>;
+type SceneRow = Pick<RenderRow, 'beatmap_checksum' | 'mods' | 'options_json' | 'replay_path' | 'rival_path' | 'rival_mods'>;
+
+const PLAYFIELD_HEIGHT = 384;
 
 export async function readRenderScene(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<RenderScene> {
   const { file, text } = await readMap(row, sources, limits);
   const mods = row.mods ?? '';
   const replay = await readFile(row.replay_path).catch(() => null);
+  const rival = row.rival_path ? await readFile(row.rival_path).catch(() => null) : null;
   const modSettings = replay && attempt(() => parseModSettings(replay));
   return {
     ...parseBeatmapScene(text, mods, limits.maxObjects, modSettings), mods,
     // Damaged settings: danser's speed is unknown, and a wrong timeline is worse than none.
     timeline: modSettings === undefined ? null : await readTimeline(text, row, modSettings, sources.danserSettingsPath),
     background: await findBackground(file, text) !== null,
-    play: (replay && attempt(() => parseReplayPlay(replay, limits.maxReplayInputBytes, limits.maxReplayFrames))) ?? null,
+    play: readPlay(replay, limits),
+    rival: flipped(readPlay(rival, limits), mods.includes('HR') !== (row.rival_mods ?? '').includes('HR')),
   };
+}
+
+function readPlay(replay: Buffer | null, limits: SceneLimits): ReplayPlay | null {
+  return (replay && attempt(() => parseReplayPlay(replay, limits.maxReplayInputBytes, limits.maxReplayFrames))) ?? null;
+}
+
+/** HR turns the map upside down, and with it the way of the cursor. */
+function flipped(play: ReplayPlay | null, turn: boolean): ReplayPlay | null {
+  return play && turn ? { ...play, cursor: { ...play.cursor, y: play.cursor.y.map((y) => PLAYFIELD_HEIGHT - y) } } : play;
 }
 
 export async function readRenderBackground(row: SceneRow, sources: SceneSources, limits: SceneLimits): Promise<ImageFile> {

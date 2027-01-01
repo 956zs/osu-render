@@ -59,6 +59,7 @@ export class StorageManager {
 export async function removeRenderFiles(render: RenderRow, paths: Pick<Paths, 'logs'>): Promise<void> {
   await Promise.all([
     rm(render.replay_path, { force: true }),
+    render.rival_path ? rm(render.rival_path, { force: true }) : Promise.resolve(),
     render.video_path ? rm(render.video_path, { force: true }) : Promise.resolve(),
     rm(path.join(paths.logs, `${path.basename(render.id)}.log`), { force: true }),
   ]);

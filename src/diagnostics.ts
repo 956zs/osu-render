@@ -122,6 +122,8 @@ export interface RenderDiagnostics {
   /** Speed profile and resolution option the render was submitted with (null for renders that predate them). */
   speedProfile: string | null;
   resolution: string | null;
+  /** How a battle shows its two players; null for a render of one replay. */
+  battle: string | null;
   logTail?: string;
 }
 
@@ -197,7 +199,7 @@ export async function collectDiagnostics(options: DiagnosticsOptions): Promise<D
     appVersion(),
     options.updateStatus ? collectUpdate(options.updateStatus, errors) : undefined,
   ]);
-  const playerNames = rows.map((row) => row.player_name ?? '').filter(Boolean);
+  const playerNames = rows.flatMap(playersOf);
 
   const settings = options.settings;
   const focusIndex = rows.findIndex((row) => row.id === options.focusRender?.id) + 1;
@@ -539,6 +541,11 @@ export async function readLogTail(file: string, bytes: number): Promise<string |
 
 // ---------------------------------------------------------------- renders
 
+/** Everybody a render can name. */
+function playersOf(row: RenderRow): string[] {
+  return [row.player_name, row.rival_player].filter((name): name is string => Boolean(name));
+}
+
 async function collectRenders(
   rows: readonly RenderRow[], logsDir: string, errors: Errors, focus?: DiagnosticsOptions['focusRender'],
 ): Promise<RenderDiagnostics[]> {
@@ -549,14 +556,14 @@ async function collectRenders(
       createdAt: row.created_at, startedAt: row.started_at, completedAt: row.completed_at,
       renderMs: row.started_at !== null && row.completed_at !== null ? Math.max(0, row.completed_at - row.started_at) : null,
       errorCode: row.error_code, errorDetail: row.error_detail ?? null, avgSpeed: row.avg_speed ?? null,
-      ...submittedOptions(row.options_json),
+      ...submittedOptions(row.options_json, Boolean(row.rival_path)),
     };
     const tailBytes = row.id === focus?.id ? focus.logTailBytes
       : row.status === 'failed' ? appConfig.diagnostics.reportLogTailBytes : 0;
     if (tailBytes > 0 && RENDER_ID_PATTERN.test(row.id)) {
       try {
         const tail = await readLogTail(path.join(logsDir, `${row.id}.log`), tailBytes);
-        if (tail !== undefined) render.logTail = scrubPlayerNames(tail, row.player_name ? [row.player_name] : []);
+        if (tail !== undefined) render.logTail = scrubPlayerNames(tail, playersOf(row));
       } catch (error) {
         errors.push({ source: `renders.${position + 1}.log`, error: errorText(error) });
       }
@@ -567,13 +574,16 @@ async function collectRenders(
 }
 
 /** Reads the options as stored, without defaults: older renders have no speed profile and must not look like they had one. */
-function submittedOptions(json: string | undefined): Pick<RenderDiagnostics, 'speedProfile' | 'resolution'> {
+function submittedOptions(json: string | undefined, battle: boolean): Pick<RenderDiagnostics, 'speedProfile' | 'resolution' | 'battle'> {
   let options: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(json ?? '{}');
     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) options = parsed as Record<string, unknown>;
   } catch { /* stored by an old version or damaged: report nothing */ }
-  return { speedProfile: field(options.speedProfile) ?? null, resolution: field(options.resolution) ?? null };
+  return {
+    speedProfile: field(options.speedProfile) ?? null, resolution: field(options.resolution) ?? null,
+    battle: battle ? field(options.battleView) ?? null : null,
+  };
 }
 
 // ---------------------------------------------------------------- update
@@ -739,7 +749,7 @@ function driverSummary(report: IssueInput): string {
 export function renderSummary(render: RenderDiagnostics): string {
   const seconds = render.renderMs === null ? '' : `, ${(render.renderMs / 1000).toFixed(1)} s`;
   const speed = render.avgSpeed === null ? '' : `, ${render.avgSpeed.toFixed(2)}x avg`;
-  const profile = render.speedProfile ? `, ${render.speedProfile}` : '';
+  const profile = `${render.speedProfile ? `, ${render.speedProfile}` : ''}${render.battle ? `, battle ${render.battle}` : ''}`;
   return `${render.status} (${render.encoder}, ${render.width}x${render.height}${seconds}${speed}${profile}${render.errorCode ? `, ${render.errorCode}` : ''})`;
 }
 
