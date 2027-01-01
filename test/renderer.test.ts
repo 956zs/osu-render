@@ -90,7 +90,7 @@ function job(id: string): RenderRow {
 
 async function withRenderer(
   script: string,
-  options: { timeoutMs?: number; stallTimeoutMs?: number; plugins?: RendererOptions['plugins'] },
+  options: { timeoutMs?: number; stallTimeoutMs?: number; plugins?: RendererOptions['plugins']; onSpawn?: () => void },
   run: (renderer: DanserRenderer, paths: Paths) => Promise<void>,
 ): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'osu-render-renderer-'));
@@ -104,7 +104,7 @@ async function withRenderer(
   const renderer = new DanserRenderer({
     danserDir: root, paths, timeoutMs: options.timeoutMs ?? 30_000, stallTimeoutMs: options.stallTimeoutMs,
     terminateGraceMs: 200, logTailBytes: 4096, plugins: options.plugins,
-    spawnProcess: (_command, _args, spawnOptions) => spawn(process.execPath, ['-e', script], spawnOptions),
+    spawnProcess: (_command, _args, spawnOptions) => { options.onSpawn?.(); return spawn(process.execPath, ['-e', script], spawnOptions); },
   });
   try { await run(renderer, paths); } finally { await rm(root, { recursive: true, force: true }); }
 }
@@ -222,20 +222,24 @@ test('a failing plugin host never fails the render step', async () => {
 
 test('a second danser waits until the first one has loaded, and a render cancelled before that never starts', async () => {
   const script = `setTimeout(() => console.log('Progress: 1%, Speed: 1.00x, ETA: 9s'), 300); setInterval(() => {}, 1000);`;
-  await withRenderer(script, {}, async (renderer, paths) => {
-    const order: string[] = [];
-    let started!: () => void;
-    const both = new Promise<void>((resolve) => { started = resolve; });
+  const steps: string[] = [];
+  await withRenderer(script, { onSpawn: () => { steps.push('start'); } }, async (renderer, paths) => {
+    const loaded: string[] = [];
+    let done!: () => void;
+    const both = new Promise<void>((resolve) => { done = resolve; });
+    const onLoaded = (id: string) => (): void => { steps.push('loaded'); loaded.push(id); if (loaded.length === 2) done(); };
     const ends = [
-      assert.rejects(renderer.render(job('first'), () => { order.push('first'); }), { code: 'RENDER_FAILED' }),
-      assert.rejects(renderer.render(job('never'), () => { order.push('never'); }), /cancelled before danser started/),
-      assert.rejects(renderer.render(job('second'), () => { order.push('second'); started(); }), { code: 'RENDER_FAILED' }),
+      assert.rejects(renderer.render(job('one'), onLoaded('one')), { code: 'RENDER_FAILED' }),
+      assert.rejects(renderer.render(job('never'), onLoaded('never')), /cancelled before danser started/),
+      assert.rejects(renderer.render(job('other'), onLoaded('other')), { code: 'RENDER_FAILED' }),
     ];
     await renderer.cancel('never');
     await both;
-    assert.deepEqual(order, ['first', 'second']);
-    await Promise.all([renderer.cancel('first'), renderer.cancel('second')]);
+    await Promise.all([renderer.cancel('one'), renderer.cancel('other')]);
     await Promise.all(ends);
+    // Each looks up its files first, so either of the two may be the one that goes ahead.
+    assert.deepEqual(loaded.sort(), ['one', 'other']);
+    assert.deepEqual(steps, ['start', 'loaded', 'start', 'loaded']);
     await assert.rejects(readFile(path.join(paths.logs, 'never.log')), { code: 'ENOENT' });
   });
 });
