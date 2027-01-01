@@ -200,7 +200,8 @@
       "keyOverlay": "Key overlay",
       "scoreboard": "Leaderboard",
       "mods": "Mods",
-      "results": "Results screen"
+      "results": "Results screen",
+      "thumbnail": "Ending as thumbnail"
     },
     "objects": {
       "legend": "Hit objects",

@@ -200,7 +200,8 @@
       "keyOverlay": "按鍵顯示",
       "scoreboard": "排行榜",
       "mods": "Mods",
-      "results": "結算畫面"
+      "results": "結算畫面",
+      "thumbnail": "用結尾畫面當縮圖"
     },
     "objects": {
       "legend": "Hit Object",

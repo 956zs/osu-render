@@ -200,7 +200,8 @@
       "keyOverlay": "Visor de teclas",
       "scoreboard": "Tabla de puntuaciones",
       "mods": "Mods",
-      "results": "Pantalla de resultados"
+      "results": "Pantalla de resultados",
+      "thumbnail": "Final como miniatura"
     },
     "objects": {
       "legend": "Hit objects",
