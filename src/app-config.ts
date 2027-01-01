@@ -50,6 +50,12 @@ export interface AppConfig {
   };
   /** Limits of the queue; estimateFrom: how many finished renders the time estimates are taken from. */
   queue: { perClient: number; uploadsPerMinute: number; parallelMaps: number; maxParallelRenders: number; estimateFrom: number };
+  /**
+   * Battles with the players side by side: how much finer the two halves are kept than the video they end up in (steps of
+   * the encoder's quality value), the part of the time that joining them takes, and how long all of it takes compared to
+   * one replay (100).
+   */
+  battle: { halfQualityStep: number; joinPercent: number; splitPercent: number };
   history: { defaultLimit: number; maxLimit: number };
   /** Small pictures of the maps' own backgrounds, kept for the history. */
   localSongs: { autoDetect: boolean; maxFiles: number; progressEvery: number };
@@ -91,7 +97,7 @@ export function loadAppConfig(defaultsFile = DEFAULTS_FILE, localFile = LOCAL_CO
 }
 
 export function validateAppConfig(value: unknown): AppConfig {
-  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'queue', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
+  const root = object(value, '(root)', ['encoders', 'preflight', 'render', 'speedProfiles', 'diagnostics', 'reportWebhook', 'skins', 'update', 'queue', 'battle', 'history', 'localSongs', 'mirrors', 'preview', 'scene', 'covers', 'plugins', 'i18n']);
   const encoders = object(root.encoders, 'encoders', ['autoOrder', 'selfTest']);
   const autoOrder = object(encoders.autoOrder, 'encoders.autoOrder');
   if (!('default' in autoOrder)) throw configError('encoders.autoOrder.default', 'is required');
@@ -110,6 +116,7 @@ export function validateAppConfig(value: unknown): AppConfig {
     'downloadTimeoutMs', 'maxDownloadBytes', 'maxExtractedBytes', 'maxEntries', 'downloadHosts',
     'notesMaxChars', 'notesMaxItems', 'notesItemChars']);
   const queue = object(root.queue, 'queue', ['perClient', 'uploadsPerMinute', 'parallelMaps', 'maxParallelRenders', 'estimateFrom']);
+  const battle = object(root.battle, 'battle', ['halfQualityStep', 'joinPercent', 'splitPercent']);
   const history = object(root.history, 'history', ['defaultLimit', 'maxLimit']);
   const localSongs = object(root.localSongs, 'localSongs', ['autoDetect', 'maxFiles', 'progressEvery']);
   const mirrors = object(root.mirrors, 'mirrors', ['fallback', 'attempts', 'connectTimeoutMs', 'retryDelayMs', 'downloadTimeoutMs']);
@@ -191,6 +198,11 @@ export function validateAppConfig(value: unknown): AppConfig {
       parallelMaps: integer(queue.parallelMaps, 'queue.parallelMaps', 1),
       maxParallelRenders: integer(queue.maxParallelRenders, 'queue.maxParallelRenders', 1),
       estimateFrom: integer(queue.estimateFrom, 'queue.estimateFrom', 1),
+    },
+    battle: {
+      halfQualityStep: integer(battle.halfQualityStep, 'battle.halfQualityStep', 0),
+      joinPercent: integer(battle.joinPercent, 'battle.joinPercent', 0),
+      splitPercent: integer(battle.splitPercent, 'battle.splitPercent', 1),
     },
     history: {
       defaultLimit: integer(history.defaultLimit, 'history.defaultLimit', 1),

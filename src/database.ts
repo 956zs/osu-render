@@ -86,15 +86,16 @@ export class RenderDatabase {
     encoder: string;
     options?: Readonly<RenderOptions>;
     fileName?: string | null;
+    rivalPath?: string | null;
   }): void {
     const now = Date.now();
     const options = input.options ?? DEFAULT_RENDER_OPTIONS;
     const dimensions = RESOLUTION_DIMENSIONS[options.resolution];
     this.db.prepare(`INSERT INTO renders (
-      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json, file_name, sort_key
-    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?, ?, MAX(?, (SELECT COALESCE(MAX(sort_key), 0) + 1 FROM renders)))`)
+      id, created_at, updated_at, status, replay_path, client_key, width, height, fps, encoder, options_json, file_name, rival_path, sort_key
+    ) VALUES (?, ?, ?, 'uploaded', ?, ?, ?, ?, 60, ?, ?, ?, ?, MAX(?, (SELECT COALESCE(MAX(sort_key), 0) + 1 FROM renders)))`)
       .run(input.id, now, now, input.replayPath, input.clientKey, dimensions.width, dimensions.height,
-        input.encoder, JSON.stringify(options), input.fileName ?? null, now);
+        input.encoder, JSON.stringify(options), input.fileName ?? null, input.rivalPath ?? null, now);
   }
 
   private migrateSchema(): void {
@@ -106,6 +107,7 @@ export class RenderDatabase {
       beatmap_title: 'TEXT', beatmap_artist: 'TEXT', beatmap_version: 'TEXT', files_deleted_at: 'INTEGER',
       beatmap_creator: 'TEXT', beatmap_length: 'INTEGER', error_detail: 'TEXT', avg_speed: 'REAL',
       sort_key: 'INTEGER', replaced_by: 'TEXT', file_name: 'TEXT',
+      played_at: 'INTEGER', rival_path: 'TEXT', rival_player: 'TEXT', rival_mods: 'TEXT',
     });
     this.db.exec('UPDATE renders SET sort_key = created_at WHERE sort_key IS NULL');
     this.addMissingColumns('beatmaps', { title: 'TEXT', artist: 'TEXT', version: 'TEXT', creator: 'TEXT', length: 'INTEGER' });
@@ -163,7 +165,7 @@ export class RenderDatabase {
   /** Seconds of rendering per second of play: the median of the last finished renders of this size and speed. */
   renderRate(height: number, speedProfile: string, count: number): number | null {
     const rows = this.db.prepare(`SELECT completed_at - started_at AS ms, beatmap_length AS length, mods FROM renders
-      WHERE status = 'completed' AND started_at IS NOT NULL AND beatmap_length > 0 AND height = ?
+      WHERE status = 'completed' AND started_at IS NOT NULL AND beatmap_length > 0 AND rival_path IS NULL AND height = ?
       AND json_extract(options_json, '$.speedProfile') = ? ORDER BY completed_at DESC LIMIT ?`)
       .all(height, speedProfile, count) as Array<{ ms: number; length: number; mods: string | null }>;
     const rates = rows.map((row) => row.ms / 1000 / (row.length / modsRate(row.mods ?? ''))).sort((left, right) => left - right);
@@ -187,10 +189,20 @@ export class RenderDatabase {
     return row.count;
   }
 
-  updateReplay(id: string, replay: ReplayMetadata): void {
+  updateReplay(id: string, replay: ReplayMetadata, rival?: ReplayMetadata): void {
     this.db.prepare(`UPDATE renders SET
-      updated_at = ?, player_name = ?, beatmap_checksum = ?, mods = ?, status = 'resolving'
-      WHERE id = ?`).run(Date.now(), replay.playerName, replay.beatmapChecksum, replay.mods, id);
+      updated_at = ?, player_name = ?, beatmap_checksum = ?, mods = ?, played_at = ?, rival_player = ?, rival_mods = ?, status = 'resolving'
+      WHERE id = ?`).run(Date.now(), replay.playerName, replay.beatmapChecksum, replay.mods, replay.timestamp,
+      rival?.playerName ?? null, rival?.mods ?? null, id);
+  }
+
+  withoutPlayTime(): Array<Pick<RenderRow, 'id' | 'replay_path'>> {
+    return this.db.prepare(`SELECT id, replay_path FROM renders
+      WHERE played_at IS NULL AND player_name IS NOT NULL AND files_deleted_at IS NULL`).all() as RenderRow[];
+  }
+
+  setPlayTime(id: string, playedAt: number): void {
+    this.db.prepare('UPDATE renders SET played_at = ? WHERE id = ?').run(playedAt, id);
   }
 
   /** Unsubmitted local maps have no online ids (0 or -1 in the .osu); those are stored as NULL. */

@@ -8,11 +8,13 @@ import {
   libraryEnvironment, redactText, renameWithRetry, resolveDanserTools, terminateProcessTree, type DanserTools,
 } from './platform.js';
 import type { Paths, RenderRow } from './types.js';
-import { buildDanserPatch, parseRenderOptions } from './render-options.js';
+import { buildDanserPatch, parseRenderOptions, type RenderOptions } from './render-options.js';
+import { checkBattle, halfPatch, joinHalves, leadOfRight, readBattleTiming, sharedMods, sharedPatch } from './battle.js';
 import type { PluginHost } from './plugins/host.js';
 import { log } from './logger.js';
 import { lastSceneMs } from './danser-timeline.js';
 import { useEndAsThumbnail } from './thumbnail.js';
+import { type ToolRunner } from './plugins/video-utils.js';
 import { VIDEO_CHECK_TIMEOUT_MS, hasPictureAndSound, videoCheckArgs } from './video-check.js';
 
 const execFileAsync = promisify(execFile);
@@ -57,8 +59,11 @@ export interface RendererOptions {
   logTailBytes?: number;
   terminateGraceMs?: number;
   spawnProcess?: ProcessSpawner;
-  /** Installed plugins; renders that enable one run its video stage after danser. */
+  /** Installed plugins; renders that enable one run its video stage after danser. Battles do not: a plugin knows one player. */
   plugins?: Pick<PluginHost, 'runVideoStage' | 'wants'>;
+  /** The .osu file of a beatmap checksum, null when it is not on disk. Battles need it to start both halves together. */
+  findBeatmapFile?: (checksum: string) => Promise<string | null>;
+  runTool?: ToolRunner;
 }
 
 interface ActiveRender {
@@ -100,11 +105,10 @@ export class DanserRenderer {
     const { danserOutput, partOutput, finalOutput } = files;
     await this.cleanupOutputs(job.id);
     const tools = await resolveDanserTools(this.options.danserDir, this.options.danserBin, this.platform);
-    const args = buildDanserArguments(job, this.options.settingsName);
     try {
-      const speed = await this.runDanser(job.id, active, tools, args, onProgress);
+      const speed = await this.makeVideo(job, active, danserOutput, tools, onProgress);
       await access(danserOutput);
-      await this.runPlugins(job, active, danserOutput, tools);
+      if (!job.rival_path) await this.runPlugins(job, active, danserOutput, tools);
       await this.makeThumbnail(job, active, danserOutput, tools);
       await renameWithRetry(danserOutput, partOutput);
       await this.validateVideo(tools, partOutput);
@@ -132,6 +136,41 @@ export class DanserRenderer {
     await this.cleanupOutputs(jobId).catch(() => undefined);
   }
 
+  private async makeVideo(job: RenderRow, active: ActiveRender, output: string, tools: DanserTools, onProgress: ProgressListener): Promise<SpeedSummary> {
+    const { settingsName } = this.options;
+    if (!job.rival_path) return this.runDanser(job.id, active, tools, buildDanserArguments(job, settingsName), onProgress);
+    const replays = await Promise.all([readFile(job.replay_path), readFile(job.rival_path)]);
+    if (parseRenderOptions(job.options_json).battleView === 'split') return this.renderHalves(job, active, output, tools, replays, onProgress);
+    return this.runDanser(job.id, active, tools, buildSharedArguments(job, replays, settingsName), onProgress);
+  }
+
+  /** Each player in a video of half the width, one after the other, and then both in one. */
+  private async renderHalves(
+    job: RenderRow, active: ActiveRender, output: string, tools: DanserTools, replays: [Buffer, Buffer], onProgress: ProgressListener,
+  ): Promise<SpeedSummary> {
+    const options = parseRenderOptions(job.options_json);
+    const map = await this.options.findBeatmapFile?.(job.beatmap_checksum ?? '');
+    if (!map) throw new Error('the beatmap of a battle is not on disk');
+    const leadMs = leadOfRight(replays, await readBattleTiming(map, this.options.paths.danserSettings, options.skipIntro));
+    const began = Date.now();
+    const joining = appConfig.battle.joinPercent / 100;
+    const report = (share: number): void => onProgress(Math.min(99, Math.floor(share * 100)), { speed: null, eta: timeLeft(Date.now() - began, share) });
+    const files = ([0, 1] as const).map((half) => halfOutput(this.options.paths, job.id, half));
+    let frames: number | null = null;
+    for (const half of [0, 1] as const) {
+      const speed = await this.runDanser(job.id, active, tools, buildHalfArguments(job, half, this.options.settingsName),
+        (progress) => report((half + progress / 100) * (1 - joining) / 2), half > 0);
+      frames = Math.max(frames ?? 0, speed.frames ?? 0) || null;
+    }
+    await joinHalves({
+      left: files[0], right: files[1], output, leadMs, fps: job.fps, frames, options, encoder: job.encoder, tools, platform: this.platform,
+      timeoutMs: this.options.timeoutMs, signal: active.abort.signal, runTool: this.options.runTool,
+      onProgress: (share) => report(1 - joining + share * joining),
+    });
+    await Promise.all(files.map((file) => rm(file, RM_RETRY)));
+    return { avg: null, last: null, frames };
+  }
+
   /** The plugins' video stage; a plugin problem is logged by the host and never fails the render. */
   private async runPlugins(job: RenderRow, active: ActiveRender, video: string, tools: DanserTools): Promise<void> {
     const options = parseRenderOptions(job.options_json);
@@ -153,7 +192,7 @@ export class DanserRenderer {
       const settings: unknown = await readFile(this.options.paths.danserSettings, 'utf8').then(JSON.parse).catch(() => null);
       await useEndAsThumbnail({
         video, tools, platform: this.platform, encoder: job.encoder, speedProfile: options.speedProfile, signal: active.abort.signal,
-        workDir: temporaryFolder(this.options.paths, job.id), beforeEndMs: lastSceneMs(settings, options.showResultsScreen),
+        workDir: temporaryFolder(this.options.paths, job.id), beforeEndMs: lastSceneMs(settings, hasResultsScreen(job, options)),
       });
     } catch (error) {
       if (active.abort.signal.aborted) throw error;
@@ -167,6 +206,8 @@ export class DanserRenderer {
     tools: DanserTools,
     args: string[],
     onProgress: ProgressListener,
+    /** Not the first danser of this render: the log goes on. */
+    again = false,
   ): Promise<SpeedSummary> {
     const before = this.starting;
     let loaded!: () => void;
@@ -174,7 +215,7 @@ export class DanserRenderer {
     try {
       await before;
       if (active.cancelled) throw new AppError('RENDER_FAILED', 'The render was cancelled before danser started.', 500);
-      return await this.watchDanser(jobId, active, tools, args, (progress, detail) => { loaded(); onProgress(progress, detail); });
+      return await this.watchDanser(jobId, active, tools, args, (progress, detail) => { loaded(); onProgress(progress, detail); }, again);
     } finally {
       loaded();
       active.process = undefined;
@@ -187,6 +228,7 @@ export class DanserRenderer {
     tools: DanserTools,
     args: string[],
     onProgress: ProgressListener,
+    again: boolean,
   ): Promise<SpeedSummary> {
     const spawnProcess = this.options.spawnProcess ?? spawn;
     const child = spawnProcess(tools.danserCli, args, {
@@ -235,15 +277,15 @@ export class DanserRenderer {
     } finally {
       clearTimeout(timeout);
       clearTimeout(watchdog);
-      await this.writeLog(jobId, tail, `${outcome} (${exitText})`);
+      await this.writeLog(jobId, tail, `${outcome} (${exitText})`, again);
     }
   }
 
-  private async writeLog(jobId: string, tail: OutputTail, outcome: string): Promise<void> {
+  private async writeLog(jobId: string, tail: OutputTail, outcome: string, append: boolean): Promise<void> {
     const file = path.join(this.options.paths.logs, `${jobId}.log`);
     const text = `${redactText(tail.text())}\n[osu-render] danser ${outcome}\n`;
     await mkdir(this.options.paths.logs, { recursive: true })
-      .then(() => writeFile(file, text, { mode: 0o600 }))
+      .then(() => writeFile(file, text, { mode: 0o600, flag: append ? 'a' : 'w' }))
       .catch(() => undefined);
   }
 
@@ -256,7 +298,9 @@ export class DanserRenderer {
   }
 
   private async cleanupOutputs(jobId: string): Promise<void> {
+    const halves = ([0, 1] as const).map((half) => halfOutput(this.options.paths, jobId, half));
     await Promise.all([
+      ...halves.flatMap((file) => [rm(file, RM_RETRY), rm(file.replace(/\.mkv$/, '_temp'), RM_RETRY)]),
       rm(path.join(this.options.paths.danserOutput, `${jobId}.mp4`), RM_RETRY),
       rm(temporaryFolder(this.options.paths, jobId), RM_RETRY),
       rm(path.join(this.options.paths.videos, `${jobId}.mp4.part`), RM_RETRY),
@@ -269,18 +313,51 @@ function temporaryFolder(paths: Paths, jobId: string): string {
   return path.join(paths.danserOutput, `${jobId}_temp`);
 }
 
+/** Name of one half of a battle in danser's output folder, without its ending. */
+function halfName(jobId: string, half: 0 | 1): string {
+  return `${jobId}_${half === 0 ? 'left' : 'right'}`;
+}
+
+function halfOutput(paths: Paths, jobId: string, half: 0 | 1): string {
+  return path.join(paths.danserOutput, `${halfName(jobId, half)}.mkv`);
+}
+
+/** danser's Vs mode has no results screen. */
+function hasResultsScreen(job: RenderRow, options: Readonly<RenderOptions>): boolean {
+  return options.showResultsScreen && !(job.rival_path && options.battleView === 'shared');
+}
+
+/** As danser writes it. Null until there is something to go by. */
+function timeLeft(elapsedMs: number, share: number): string | null {
+  return share > 0.02 ? `${Math.ceil(elapsedMs * (1 - share) / share / 1000)}s` : null;
+}
+
 export function buildDanserArguments(job: RenderRow, settingsName = 'service'): string[] {
   const options = parseRenderOptions(job.options_json);
-  const argumentsList = [
-    `-settings=${settingsName}`,
-    `-replay=${job.replay_path}`,
-    `-out=${job.id}`,
-    '-preciseprogress',
-    '-noupdatecheck',
+  return danserArguments(settingsName, [`-replay=${job.replay_path}`], job.id, options, buildDanserPatch(options, job.encoder));
+}
+
+export function buildHalfArguments(job: RenderRow, half: 0 | 1, settingsName = 'service'): string[] {
+  const options = parseRenderOptions(job.options_json);
+  return danserArguments(settingsName, [`-replay=${half === 0 ? job.replay_path : job.rival_path}`], halfName(job.id, half), options,
+    halfPatch(options, job.encoder, half));
+}
+
+/** Both players on one playfield. danser takes neither the map nor the mods from the replays then. */
+export function buildSharedArguments(job: RenderRow, replays: readonly [Buffer, Buffer], settingsName = 'service'): string[] {
+  const options = parseRenderOptions(job.options_json);
+  const players = checkBattle(...replays);
+  return danserArguments(settingsName, [
+    `-knockout2=${JSON.stringify([job.replay_path, job.rival_path])}`, `-md5=${players[0].beatmapChecksum}`,
+    `-mods2=${JSON.stringify(sharedMods(...replays))}`,
+  ], job.id, options, sharedPatch(options, job.encoder, players));
+}
+
+function danserArguments(settingsName: string, what: string[], out: string, options: Readonly<RenderOptions>, patch: object): string[] {
+  return [
+    `-settings=${settingsName}`, ...what, `-out=${out}`, '-preciseprogress', '-noupdatecheck',
+    ...(options.skipIntro ? ['-quickstart'] : []), `-sPatch=${JSON.stringify(patch)}`,
   ];
-  if (options.skipIntro) argumentsList.push('-quickstart');
-  argumentsList.push(`-sPatch=${JSON.stringify(buildDanserPatch(options, job.encoder))}`);
-  return argumentsList;
 }
 
 export function createProgressParser(onProgress: ProgressListener): (output: string) => void {

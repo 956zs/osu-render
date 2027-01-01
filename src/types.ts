@@ -73,6 +73,12 @@ export interface RenderRow {
   replaced_by?: string | null;
   /** Name of the uploaded replay: what the list shows until the map is known, or when it cannot be found. */
   file_name?: string | null;
+  /** When it was played (Unix ms). */
+  played_at?: number | null;
+  /** A battle: the replay of the second player on the same map, and what is known of it. */
+  rival_path?: string | null;
+  rival_player?: string | null;
+  rival_mods?: string | null;
 }
 
 export interface BeatmapRow {

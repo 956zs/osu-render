@@ -20,6 +20,8 @@ export interface ToolOptions {
   signal?: AbortSignal;
   /** Keep stdout in `output` too (stderr always). */
   captureStdout?: boolean;
+  /** What the tool writes to stderr (and stdout with captureStdout), as it comes. */
+  onOutput?: (text: string) => void;
   /** Feed stdin from this process's stdout (its result comes back as `producer`). */
   pipeFrom?: { command: string; args: string[] };
 }
@@ -96,7 +98,11 @@ export async function runProcess(command: string, args: string[], options: ToolO
     running.add(child);
     child.once('close', () => running.delete(child));
     let output = '';
-    const keep = (chunk: Buffer): void => { output = (output + chunk.toString()).slice(-OUTPUT_TAIL_BYTES); };
+    const keep = (chunk: Buffer): void => {
+      const text = chunk.toString();
+      output = (output + text).slice(-OUTPUT_TAIL_BYTES);
+      options.onOutput?.(text);
+    };
     if (keepStdout) child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     const result = new Promise<{ code: number | null; output: string }>((resolve, reject) => {

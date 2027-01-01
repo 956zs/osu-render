@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   DanserRenderer, OutputTail, SpeedTracker, buildDanserArguments, createProgressParser, type RendererOptions,
 } from '../src/renderer.js';
+import type { ToolOptions } from '../src/plugins/video-utils.js';
 import type { Paths, RenderRow } from '../src/types.js';
 import { parseRenderOptions } from '../src/render-options.js';
+import { CHECKSUM, OSU, buildReplay } from './scene-files.js';
 
 test('danser checks its map database before rendering', () => {
   const job = {
@@ -90,7 +92,7 @@ function job(id: string): RenderRow {
 
 async function withRenderer(
   script: string,
-  options: { timeoutMs?: number; stallTimeoutMs?: number; plugins?: RendererOptions['plugins']; onSpawn?: () => void },
+  options: { timeoutMs?: number; stallTimeoutMs?: number; onSpawn?: (args: readonly string[]) => void } & Pick<RendererOptions, 'plugins' | 'runTool' | 'findBeatmapFile'>,
   run: (renderer: DanserRenderer, paths: Paths) => Promise<void>,
 ): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'osu-render-renderer-'));
@@ -103,8 +105,8 @@ async function withRenderer(
   };
   const renderer = new DanserRenderer({
     danserDir: root, paths, timeoutMs: options.timeoutMs ?? 30_000, stallTimeoutMs: options.stallTimeoutMs,
-    terminateGraceMs: 200, logTailBytes: 4096, plugins: options.plugins,
-    spawnProcess: (_command, _args, spawnOptions) => { options.onSpawn?.(); return spawn(process.execPath, ['-e', script], spawnOptions); },
+    terminateGraceMs: 200, logTailBytes: 4096, plugins: options.plugins, runTool: options.runTool, findBeatmapFile: options.findBeatmapFile,
+    spawnProcess: (_command, args, spawnOptions) => { options.onSpawn?.(args); return spawn(process.execPath, ['-e', script, '--', ...args], spawnOptions); },
   });
   try { await run(renderer, paths); } finally { await rm(root, { recursive: true, force: true }); }
 }
@@ -241,5 +243,95 @@ test('a second danser waits until the first one has loaded, and a render cancell
     assert.deepEqual(loaded.sort(), ['one', 'other']);
     assert.deepEqual(steps, ['start', 'loaded', 'start', 'loaded']);
     await assert.rejects(readFile(path.join(paths.logs, 'never.log')), { code: 'ENOENT' });
+  });
+});
+
+/** Stands in for danser: writes the video it was asked for and says so. */
+const FAKE_DANSER = `const fs = require('fs'); const out = process.argv.find((arg) => arg.startsWith('-out=')).slice(5);
+  const folder = 'data/temp/danser-output'; fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(folder + '/' + out + (/_(left|right)$/.test(out) ? '.mkv' : '.mp4'), out);
+  console.log('this is ' + out + '\\nProgress: 50%, Speed: 2.00x, ETA: 1s\\nProgress: 100%, Speed: 2.00x, ETA: 0s\\nframe=  120 fps=60');`;
+
+const argument = (args: readonly string[], name: string): string | undefined => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+
+/** A battle whose two replays and map are on the disk. */
+async function withBattle(
+  options: object, extra: { script?: string; onSpawn?: (args: readonly string[]) => void; runTool?: RendererOptions['runTool']; map?: boolean },
+  run: (renderer: DanserRenderer, row: RenderRow, paths: Paths) => Promise<void>,
+): Promise<void> {
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'osu-render-battle-'));
+  const [first, second, map] = ['one.osr', 'two.osr', 'map.osu'].map((name) => path.join(folder, name));
+  try {
+    await Promise.all([writeFile(first, buildReplay({ player: 'one', mods: 0 })), writeFile(second, buildReplay({ player: 'two', mods: 8 })), writeFile(map, OSU)]);
+    const row = {
+      ...job('fight'), replay_path: first, rival_path: second, beatmap_checksum: CHECKSUM, fps: 60, encoder: 'libx264',
+      options_json: JSON.stringify(parseRenderOptions(JSON.stringify({ endAsThumbnail: false, ...options }))),
+    } as RenderRow;
+    await withRenderer(extra.script ?? FAKE_DANSER, { onSpawn: extra.onSpawn, runTool: extra.runTool, findBeatmapFile: async (checksum) => (extra.map === false || checksum !== CHECKSUM ? null : map) },
+      async (renderer, paths) => { await writeFile(paths.danserSettings, '{}'); await run(renderer, row, paths); });
+  } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
+test('a battle side by side is two videos after each other that become one', async () => {
+  const spawned: Array<readonly string[]> = [];
+  const joined: string[][] = [];
+  const runTool = async (_command: string, args: string[], { onOutput }: ToolOptions): Promise<{ code: number; output: string }> => {
+    joined.push(args);
+    onOutput?.('frame=60\n');
+    await mkdir(path.dirname(args.at(-1)!), { recursive: true });
+    await writeFile(args.at(-1)!, 'both');
+    return { code: 0, output: '' };
+  };
+  await withBattle({}, { onSpawn: (args) => spawned.push(args), runTool }, async (renderer, row, paths) => {
+    const progress: number[] = [];
+    // The video is no real one, so the render ends at the check of the finished file.
+    await assert.rejects(renderer.render(row, (value) => progress.push(value)));
+    assert.deepEqual(spawned.map((args) => argument(args, '-replay')), [row.replay_path, row.rival_path]);
+    assert.deepEqual(spawned.map((args) => argument(args, '-out')), ['fight_left', 'fight_right']);
+    assert.equal(joined.length, 1);
+    const inputs = joined[0].flatMap((arg, index) => (arg === '-i' ? [path.basename(joined[0][index + 1])] : []));
+    assert.deepEqual(inputs, ['fight_left.mkv', 'fight_right.mkv']);
+    assert.equal(path.basename(joined[0].at(-1)!), 'fight.mp4');
+    assert.deepEqual(progress, [...progress].sort((a, b) => a - b), 'one way only');
+    assert.deepEqual(progress, [17, 35, 52, 70, 85], 'two dansers of 35 % each, then 30 % for the joining');
+    const text = await readFile(path.join(paths.logs, 'fight.log'), 'utf8');
+    assert.match(text, /this is fight_left[^]*completed \(code 0\)[^]*this is fight_right[^]*completed \(code 0\)/);
+    assert.deepEqual(await readdir(paths.danserOutput), [], 'neither half stays behind');
+  });
+});
+
+test('a battle on one playfield is one video with both replays', async () => {
+  const spawned: Array<readonly string[]> = [];
+  await withBattle({ battleView: 'shared' }, { onSpawn: (args) => spawned.push(args) }, async (renderer, row) => {
+    await assert.rejects(renderer.render(row, () => undefined));
+    assert.equal(spawned.length, 1);
+    assert.deepEqual(JSON.parse(argument(spawned[0], '-knockout2')!), [row.replay_path, row.rival_path]);
+    assert.deepEqual([argument(spawned[0], '-md5'), argument(spawned[0], '-out'), argument(spawned[0], '-replay')], [CHECKSUM, 'fight', undefined]);
+    assert.deepEqual(JSON.parse(argument(spawned[0], '-mods2')!), [], 'only one of them has HD');
+    assert.equal(JSON.parse(argument(spawned[0], '-sPatch')!).Knockout.Mode, 3);
+  });
+});
+
+test('a battle that is cancelled or cannot go on leaves no half behind', async () => {
+  let spawns = 0;
+  const waiting = `${FAKE_DANSER} if (out.endsWith('right')) setInterval(() => {}, 1000);`;
+  const runTool = async (): Promise<never> => assert.fail('there is nothing to join');
+  await withBattle({}, { script: waiting, onSpawn: () => { spawns += 1; }, runTool }, async (renderer, row, paths) => {
+    let second!: () => void;
+    const started = new Promise<void>((resolve) => { second = resolve; });
+    const outcome = assert.rejects(renderer.render(row, (value) => { if (value > 35) second(); }), { code: 'RENDER_FAILED' });
+    await started;
+    await renderer.cancel(row.id);
+    await outcome;
+    assert.equal(spawns, 2);
+    assert.deepEqual(await readdir(paths.danserOutput), []);
+    assert.match(await readFile(path.join(paths.logs, 'fight.log'), 'utf8'), /completed[^]*cancelled/);
+  });
+  await withBattle({}, { map: false, runTool }, async (renderer, row) => {
+    await assert.rejects(renderer.render(row, () => undefined), /beatmap of a battle is not on disk/);
+  });
+  await withBattle({}, { runTool: async () => ({ code: 1, output: 'no space\n' }) }, async (renderer, row, paths) => {
+    await assert.rejects(renderer.render(row, () => undefined), /no space/);
+    assert.deepEqual(await readdir(paths.danserOutput), []);
   });
 });

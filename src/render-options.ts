@@ -4,6 +4,10 @@ import { AppError } from './errors.js';
 import { DEFAULT_SKIN, isValidSkinName } from './skins.js';
 import { PLUGIN_ID_PATTERN, type OptionValue } from './plugins/manifest.js';
 
+/** How a battle shows its two players: each in a half of the picture, or both cursors on one playfield. */
+export const BATTLE_VIEWS = ['split', 'shared'] as const;
+export type BattleView = typeof BATTLE_VIEWS[number];
+
 export type RenderResolution = '360p' | '480p' | '720p' | '1080p';
 
 export interface RenderDimensions {
@@ -62,6 +66,8 @@ export interface RenderOptions {
   readonly useSkinCursor: boolean;
   /** Encoder preset/quality trade-off; 'fast' also turns bloom off. */
   readonly speedProfile: SpeedProfile;
+  /** Only battles look at it. */
+  readonly battleView: BattleView;
   /**
    * Per-plugin options by plugin id (`enabled` plus the plugin's own options). Only the shape is checked here;
    * the plugin host checks values against the installed manifests (PluginHost.normalize).
@@ -142,6 +148,7 @@ export const DEFAULT_RENDER_OPTIONS: Readonly<RenderOptions> = Object.freeze({
   skin: DEFAULT_SKIN,
   useSkinCursor: false,
   speedProfile: appConfig.speedProfiles.default,
+  battleView: 'split',
   skipIntro: true,
   masterVolume: 50,
   musicVolume: 50,
@@ -194,7 +201,7 @@ const NUMERIC_OPTIONS = [
   'masterVolume', 'musicVolume', 'sampleVolume', 'backgroundDim',
   'backgroundBlur', 'playfieldScale', 'cursorSize', 'cursorTrailStyle',
 ] as const;
-const STRING_OPTIONS = ['resolution', 'skin', 'speedProfile'] as const;
+const STRING_OPTIONS = ['resolution', 'skin', 'speedProfile', 'battleView'] as const;
 const ALLOWED_OPTIONS = new Set<keyof RenderOptions>([
   ...NUMERIC_OPTIONS, ...BOOLEAN_OPTIONS, ...STRING_OPTIONS, 'plugins',
 ]);
@@ -222,6 +229,7 @@ export function parseRenderOptions(value: string | undefined): Readonly<RenderOp
     resolution: resolutionOption(input),
     skin: skinOption(input),
     speedProfile: speedProfileOption(input),
+    battleView: battleViewOption(input),
     masterVolume: boundedInteger(input, 'masterVolume', { min: 0, max: 100 }),
     musicVolume: boundedInteger(input, 'musicVolume', { min: 0, max: 100 }),
     sampleVolume: boundedInteger(input, 'sampleVolume', { min: 0, max: 100 }),
@@ -407,6 +415,12 @@ function speedProfileOption(input: Record<string, unknown>): SpeedProfile {
     throw invalidOptions(`speedProfile must be one of ${SPEED_PROFILES.join(', ')}.`);
   }
   return value as SpeedProfile;
+}
+
+function battleViewOption(input: Record<string, unknown>): BattleView {
+  const value = input.battleView ?? DEFAULT_RENDER_OPTIONS.battleView;
+  if (!(BATTLE_VIEWS as readonly unknown[]).includes(value)) throw invalidOptions(`battleView must be one of ${BATTLE_VIEWS.join(', ')}.`);
+  return value as BattleView;
 }
 
 function pluginsOption(input: Record<string, unknown>): RenderOptions['plugins'] {

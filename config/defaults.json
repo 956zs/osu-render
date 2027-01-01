@@ -71,6 +71,7 @@
     "notesItemChars": 160
   },
   "queue": { "perClient": 100, "uploadsPerMinute": 120, "parallelMaps": 3, "maxParallelRenders": 4, "estimateFrom": 12 },
+  "battle": { "halfQualityStep": 4, "joinPercent": 30, "splitPercent": 230 },
   "history": { "defaultLimit": 20, "maxLimit": 200 },
   "localSongs": { "autoDetect": true, "maxFiles": 300000, "progressEvery": 5000 },
   "mirrors": {

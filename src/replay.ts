@@ -66,6 +66,9 @@ export interface ReplayPlay {
   cursor: { t: number[]; x: number[]; y: number[] };
 }
 
+/** A mod as osu!lazer writes it: what it is called, and what the player set (nothing when it is as usual). */
+export interface ReplayMod { acronym: string; settings: Record<string, unknown> }
+
 /** Speed and difficulty a player set in osu!lazer, where a mod is more than on or off. Null: as map and mods say. */
 export interface ModSettings { rate: number; approachRate: number | null; circleSize: number | null }
 
@@ -142,18 +145,12 @@ export function parseReplayPlay(data: Buffer, maxInputBytes: number, maxFrames: 
  * plays at normal speed, unknown mods change nothing. Null when the replay has no such list; throws when it is damaged.
  */
 export function parseModSettings(data: Buffer): ModSettings | null {
-  const reader = new BinaryReader(parseBuffer(data).rest);
-  if (reader.rest().length < 12) return null; // score id and length; replays of osu!stable end here
-  reader.int64();
-  const length = reader.int32();
-  if (length <= 0) return null;
-  const info: unknown = JSON.parse(decodeLzma(reader.bytes(length), SCORE_INFO_BYTES_MAX).toString('utf8'));
-  const mods = isRecord(info) && Array.isArray(info.mods) ? info.mods.filter(isRecord) : [];
+  const mods = lazerMods(parseBuffer(data).rest);
   if (mods.length === 0) return null;
   const result: ModSettings = { rate: 1, approachRate: null, circleSize: null };
   for (const { acronym, settings } of mods) {
     const value = (key: string, min: number, max: number): number | null => {
-      const set = isRecord(settings) ? settings[key] : undefined;
+      const set = settings[key];
       return typeof set === 'number' ? Math.min(max, Math.max(min, set)) : null;
     };
     if (acronym === 'DT' || acronym === 'NC') result.rate = value('speed_change', 0.1, 10) ?? 1.5;
@@ -164,6 +161,25 @@ export function parseModSettings(data: Buffer): ModSettings | null {
     }
   }
   return result;
+}
+
+/** All mods of a replay. osu!stable knows them only as on or off. Throws when what osu!lazer wrote is damaged. */
+export function parseReplayMods(data: Buffer): ReplayMod[] {
+  const { metadata, rest } = parseBuffer(data);
+  const mods = lazerMods(rest);
+  return mods.length ? mods : (metadata.mods.match(/../g) ?? []).map((acronym) => ({ acronym, settings: {} }));
+}
+
+/** The mods in the JSON that osu!lazer adds to a replay; none when there is no such list. */
+function lazerMods(rest: Buffer): ReplayMod[] {
+  const reader = new BinaryReader(rest);
+  if (rest.length < 12) return []; // score id and length; replays of osu!stable end here
+  reader.int64();
+  const length = reader.int32();
+  if (length <= 0) return [];
+  const info: unknown = JSON.parse(decodeLzma(reader.bytes(length), SCORE_INFO_BYTES_MAX).toString('utf8'));
+  const mods = isRecord(info) && Array.isArray(info.mods) ? info.mods.filter(isRecord) : [];
+  return mods.map(({ acronym, settings }) => ({ acronym: String(acronym), settings: isRecord(settings) ? settings : {} }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

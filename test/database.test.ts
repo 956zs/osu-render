@@ -183,6 +183,8 @@ test('the render rate is the median of finished renders of the same size and spe
     finish('unknown length', 1, undefined, '');
     finish('small', 1, 100, '', { ...DEFAULT_RENDER_OPTIONS, resolution: '480p' });
     finish('fast', 1, 100, '', { ...DEFAULT_RENDER_OPTIONS, speedProfile: 'fast' });
+    finish('battle', 900, 100, '');
+    database.db.prepare("UPDATE renders SET rival_path = '/rival.osr' WHERE id = 'battle'").run();
     assert.equal(database.renderRate(1080, 'balanced', 10), 0.5);
     assert.equal(database.renderRate(480, 'balanced', 10), 0.01);
     assert.equal(database.renderRate(1080, 'quality', 10), null);

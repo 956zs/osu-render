@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCursor, parseModSettings, parseReplayBuffer, parseReplayPlay } from '../src/replay.js';
+import { parseCursor, parseModSettings, parseReplayBuffer, parseReplayMods, parseReplayPlay } from '../src/replay.js';
 import { REPLAY_INPUT, SCORE_INFO, buildReplay } from './scene-files.js';
 
 const MAX_FRAMES = 1000;
@@ -33,6 +33,17 @@ test('a play with damaged or oversized input throws', () => {
   assert.throws(() => parseReplayPlay(buildReplay(), 1024, MAX_FRAMES), /LZMA/);
   assert.throws(() => parseReplayPlay(buildReplay({ input: REPLAY_INPUT }), 10, MAX_FRAMES), /too large/);
   assert.throws(() => parseReplayPlay(Buffer.alloc(3), 1024, MAX_FRAMES));
+});
+
+test('reads all mods, with what was set in osu!lazer', () => {
+  const read = (parts: Parameters<typeof buildReplay>[0]) => parseReplayMods(buildReplay(parts));
+  assert.deepEqual(read({ mods: 0 }), []);
+  assert.deepEqual(read({ mods: 8 + 64 + 512 }), [{ acronym: 'HD', settings: {} }, { acronym: 'DT', settings: {} }, { acronym: 'NC', settings: {} }]);
+  assert.deepEqual(read({ scoreInfo: SCORE_INFO.adjusted }), [
+    { acronym: 'DT', settings: { speed_change: 1.2 } }, { acronym: 'DA', settings: { approach_rate: 10.5, circle_size: 2 } },
+  ]);
+  assert.deepEqual(read({ mods: 16, scoreInfo: SCORE_INFO.none }), [{ acronym: 'HR', settings: {} }], 'without a list the header counts');
+  assert.throws(() => read({ scoreInfo: Buffer.from([1, 2, 3]) }));
 });
 
 test('reads the speed and the difficulty a player set in osu!lazer', () => {

@@ -56,6 +56,10 @@ function osuString(value: string): Buffer {
 export interface ReplayParts {
   /** 300s, 100s, 50s, gekis, katus, misses. */
   counts?: readonly [number, number, number, number, number, number];
+  player?: string;
+  checksum?: string;
+  score?: number;
+  osuVersion?: number;
   mods?: number;
   playMode?: number;
   input?: Buffer;
@@ -63,13 +67,16 @@ export interface ReplayParts {
   scoreInfo?: Buffer;
 }
 
-export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 0, input = Buffer.from([1, 2, 3]), scoreInfo }: ReplayParts = {}): Buffer {
+export function buildReplay({
+  counts = [0, 0, 0, 0, 0, 0], player = 'player', checksum = CHECKSUM, score = 123456, osuVersion = 20250101, mods = 8, playMode = 0,
+  input = Buffer.from([1, 2, 3]), scoreInfo,
+}: ReplayParts = {}): Buffer {
   const header = Buffer.alloc(5);
   header.writeUInt8(playMode, 0);
-  header.writeInt32LE(20250101, 1);
+  header.writeInt32LE(osuVersion, 1);
   const fixed = Buffer.alloc(2 * 6 + 4 + 2 + 1 + 4);
   counts.forEach((count, index) => fixed.writeUInt16LE(count, index * 2));
-  fixed.writeInt32LE(123456, 12);
+  fixed.writeInt32LE(score, 12);
   fixed.writeUInt16LE(321, 16);
   fixed.writeUInt8(1, 18);
   fixed.writeUInt32LE(mods, 19);
@@ -80,7 +87,7 @@ export function buildReplay({ counts = [0, 0, 0, 0, 0, 0], mods = 8, playMode = 
   const infoLength = Buffer.alloc(4);
   infoLength.writeInt32LE(scoreInfo?.length ?? 0);
   return Buffer.concat([
-    header, osuString(CHECKSUM), osuString('player'), osuString('fedcba9876543210fedcba9876543210'), fixed, Buffer.from([0]), ticks, length, input,
+    header, osuString(checksum), osuString(player), osuString('fedcba9876543210fedcba9876543210'), fixed, Buffer.from([0]), ticks, length, input,
     ...(scoreInfo ? [Buffer.alloc(8), infoLength, scoreInfo] : []),
   ]);
 }
