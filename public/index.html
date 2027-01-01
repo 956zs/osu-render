@@ -299,7 +299,10 @@
                 <h1 id="skinsTitle" tabindex="-1"></h1>
                 <p class="second"><span class="with-mouse" data-i18n="skins.play">Click the circles to play. Z and X work too.</span><span class="with-touch" data-i18n="skins.playTouch">Tap the circles and play.</span></p>
               </div>
-              <button type="button" class="glass" id="skinUse"></button>
+              <div class="actions">
+                <button type="button" class="glass round" id="skinMute" aria-label="Mute"><svg class="icon" aria-hidden="true"><use id="skinMuteIcon" href="#i-sound"/></svg></button>
+                <button type="button" class="glass" id="skinUse"></button>
+              </div>
             </div>
             <p id="skinStatus" role="status" aria-live="polite"></p>
             <dl class="parts" id="skinParts"></dl>

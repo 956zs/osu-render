@@ -334,6 +334,8 @@ export class Stage {
     /** A place of its own instead of the room between the insets: { scale, x, y }. */
     this.fixed = null;
     this.onLoop = null;
+    /** Called with the time of every picture while the map plays. */
+    this.onPlay = null;
     this.bodies = new Map();
     this.still = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.still.addEventListener('change', () => this.wake());
@@ -414,6 +416,7 @@ export class Stage {
         this.onLoop?.();
       }
       if (this.hand) this.hand.play.advance(...this.field(this.hand.x, this.hand.y), this.time);
+      this.onPlay?.(this.time);
     } else {
       const { at, until, rate } = this.mode;
       const cut = Math.max((this.scene.objects[0]?.t ?? at) - this.scene.preempt, at - FOLLOW_CUT_BACK_MS * this.scene.rate);

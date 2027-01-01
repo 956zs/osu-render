@@ -1,11 +1,11 @@
 // osu-render web UI. Plain ES modules, no build step: every dynamic text goes through textContent or DOM APIs.
 // The queue stands on the left, the render on the screen in the middle, its settings on the right. What the picture
 // looks like is up to scene.js, how renders are grouped to queue.js; this file decides what is shown.
-import { Hands, practiceScene } from './practice.js';
+import { Hands, hitTimes, practiceScene } from './practice.js';
 import { ENDED_STATUSES, RUNNING_STATUSES, UploadLine, WAITING_STATUSES, changesBetween, etaSeconds, followed, groupsOf, moved, namesOfFile, secondsLeft, sharedOptions, withChanges } from './queue.js';
 import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan } from './scene.js';
 import { skinParts } from './skin-parts.js';
-import { SkinSounds } from './skin-sounds.js';
+import { QUIET_LEVEL, SkinSounds } from './skin-sounds.js';
 
 const $ = (selector) => document.querySelector(selector);
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -19,6 +19,7 @@ const PRESETS_STORAGE_KEY = 'renderPresets';
 const LAST_OPTIONS_STORAGE_KEY = 'lastRenderOptions';
 const UPDATE_STORAGE_KEY = 'updateTarget';
 const VOLUME_STORAGE_KEY = 'playerVolume';
+const SKIN_SOUND_STORAGE_KEY = 'skinSound';
 const DOWNLOADED_STORAGE_KEY = 'downloadedRenders';
 const HEALTH_REFRESH_MS = 30_000;
 const UPDATE_REFRESH_MS = 10 * 60_000;
@@ -58,6 +59,8 @@ const SKIN_SHOW = { useSkinColors: true, useSkinCursor: true, cursorSize: 12, ba
 /** After this long without a move the pattern plays itself again; after a tap sooner. */
 const HAND_IDLE_MS = 6000;
 const HAND_IDLE_TOUCH_MS = 1600;
+/** The pattern's sounds are handed over this long before their time: pictures come too unevenly to start them. */
+const SOUND_AHEAD_MS = 120;
 const HIT_KEYS = ['KeyZ', 'KeyX'];
 const LAZY_MARGIN = '400px';
 const FILM_STEP_S = 5;
@@ -168,6 +171,8 @@ const presetStatus = $('#presetStatus');
 const skinsTitle = $('#skinsTitle');
 const skinAdd = $('#skinAdd');
 const skinUse = $('#skinUse');
+const skinMute = $('#skinMute');
+const skinMuteIcon = $('#skinMuteIcon');
 const skinFile = $('#skinFile');
 const skinStatus = $('#skinStatus');
 const skinList = $('#skinList');
@@ -261,6 +266,8 @@ let skinBusy = false;
 let partsKey = null;
 let handIdle = null;
 const practice = practiceScene();
+const practiceHits = hitTimes(practice.objects);
+let soundedUntil = 0;
 const skinSounds = new SkinSounds(async (name, sound) => {
   const response = await api(`/api/skins/${encodeURIComponent(name)}/sounds/${sound}`);
   return response.ok ? response.arrayBuffer() : null;
@@ -366,16 +373,19 @@ for (const event of ['pointermove', 'pointerdown', 'keydown']) window.addEventLi
 // The skins page is played with the pointer or with Z and X.
 for (const event of ['pointermove', 'pointerdown']) window.addEventListener(event, (input) => {
   if (!onField(input)) { if (event === 'pointermove') dropHand(); return; }
-  if (event === 'pointerdown') { if (input.button !== 0) return; skinSounds.start(); }
+  if (event === 'pointerdown' && input.button !== 0) return;
   moveHand(input);
   if (event === 'pointerdown') pressHand();
 });
 document.documentElement.addEventListener('pointerleave', dropHand);
 window.addEventListener('keydown', (input) => {
   if (!stage.hand || input.repeat || input.ctrlKey || input.metaKey || input.altKey || !HIT_KEYS.includes(input.code)) return;
-  skinSounds.start(); pressHand();
+  pressHand();
 });
 stage.onLoop = () => stage.hand?.play.loop();
+stage.onPlay = soundPattern;
+// A finger counts as somebody who wants to hear something when it leaves the glass, not when it lands.
+for (const event of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(event, hearSkin);
 
 // The order of the queue: drag a waiting render, or Alt with an arrow key on it.
 const waitingRows = GROUPS.waiting.rows;
@@ -418,6 +428,11 @@ presetForm.addEventListener('submit', (event) => { event.preventDefault(); saveP
 presetReset.addEventListener('click', () => { chooseOptions(DEFAULT_OPTIONS); activePreset = null; renderPresets(); showPreset('presets.resetDone', {}); });
 skinAdd.addEventListener('click', () => skinFile.click());
 skinFile.addEventListener('change', () => { const file = skinFile.files[0]; skinFile.value = ''; uploadSkin(file); });
+skinMute.addEventListener('click', () => {
+  skinSounds.muted = !skinSounds.muted;
+  storageSet(localStorage, SKIN_SOUND_STORAGE_KEY, skinSounds.muted ? 'off' : 'on');
+  renderSkins(); hearSkin();
+});
 skinUse.addEventListener('click', () => { chooseSkin(shownSkin); renderSkins(); });
 languageSelect.addEventListener('change', () => {
   storageSet(localStorage, LANGUAGE_STORAGE_KEY, languageSelect.value);
@@ -456,6 +471,7 @@ new ResizeObserver(() => drawSkinCard()).observe(skinSign);
 
 restoreOptions();
 restoreVolume();
+skinSounds.muted = storageGet(localStorage, SKIN_SOUND_STORAGE_KEY) === 'off';
 renderPresets();
 setLanguage(detectLanguage());
 showRoute(false);
@@ -596,7 +612,7 @@ async function syncPicture() {
   if (!item) {
     pictureKey = null;
     // Before the first answer nobody knows whether there is a render.
-    if (route === 'skins' || items) { showPractice(); syncOptions(); }
+    if (route === 'skins' || items) { showPractice(); syncOptions(); hearSkin(); }
     return;
   }
   dropHand();
@@ -1673,6 +1689,8 @@ async function loadSkinImage(name, element) {
 function renderSkins() {
   if (route !== 'skins' || !messages) return;
   skinsTitle.textContent = skinLabel(shownSkin);
+  skinMuteIcon.setAttribute('href', skinSounds.muted ? '#i-muted' : '#i-sound');
+  skinMute.setAttribute('aria-label', skinSounds.muted ? t('player.unmute') : t('player.mute'));
   const used = shownSkin === nextOptions.skin;
   skinUse.textContent = used ? t('skins.used') : t('skins.use'); skinUse.disabled = used;
   const listed = [...skinList.querySelectorAll('canvas')].map((canvas) => canvas.dataset.name);
@@ -1740,9 +1758,22 @@ function moveHand(input) {
 }
 function pressHand() {
   const { hand } = stage;
+  hand.play.press(...stage.field(hand.x, hand.y), stage.now);
+}
+/** Gets the sounds of the skin on the skins page, as soon as the browser lets the page make some. */
+function hearSkin() {
+  if (route !== 'skins' || stage.still.matches || skinSounds.muted) return;
+  skinSounds.start();
   const name = shownSkin;
   loadSkin(name, []).then((skin) => skinSounds.load(name, skin.sounds ?? []));
-  hand.play.press(...stage.field(hand.x, hand.y), stage.now);
+}
+/** While nobody plays, the pattern is heard by itself, softly. */
+function soundPattern(time) {
+  // Somewhere else in the pattern: it began again.
+  const from = soundedUntil >= time && soundedUntil <= time + SOUND_AHEAD_MS ? soundedUntil : time;
+  soundedUntil = time + SOUND_AHEAD_MS;
+  if (route !== 'skins' || stage.hand?.play.playing) return;
+  for (const at of practiceHits) if (at > from && at <= soundedUntil) skinSounds.play(shownSkin, 'hit', { level: QUIET_LEVEL, after: (at - time) / 1000 });
 }
 function dropHand() {
   if (!stage.hand) return;
