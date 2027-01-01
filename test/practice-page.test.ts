@@ -12,10 +12,11 @@ interface Hands {
 interface PracticePage {
   practiceScene(): PracticeScene;
   ballOf(object: PlayObject, time: number): [number, number];
+  hitTimes(objects: Array<Partial<PlayObject>>): number[];
   Hands: new (scene: PracticeScene, sounds?: { onHit?: () => void; onBreak?: () => void }) => Hands;
 }
 
-const { practiceScene, ballOf, Hands } = await import(pathToFileURL(path.resolve('public/practice.js')).href) as PracticePage;
+const { practiceScene, ballOf, hitTimes, Hands } = await import(pathToFileURL(path.resolve('public/practice.js')).href) as PracticePage;
 const scene = practiceScene();
 const { objects } = scene;
 const songEnd = objects.at(-1)!.end + 1000;
@@ -52,6 +53,12 @@ test('the pattern stays on the playfield, in order, and its cursor meets every o
 test('the ball goes to the end of a slider and back as often as it says', () => {
   const slider = { kind: 'slider', t: 0, end: 200, x: 0, y: 0, path: [0, 0, 10, 0, 20, 0], slides: 2, combo: 0, number: 1 };
   assert.deepEqual([-5, 0, 50, 100, 150, 200, 900].map((time) => ballOf(slider, time)[0]), [0, 0, 10, 20, 10, 0, 0]);
+});
+
+test('a circle sounds once, a slider at its head and at every end it reaches', () => {
+  assert.deepEqual(hitTimes([]), []);
+  assert.deepEqual(hitTimes([{ kind: 'circle', t: 10, end: 10 }, { kind: 'slider', t: 20, end: 60, slides: 2 }, { kind: 'circle', t: 50, end: 50 }]), [10, 20, 40, 50, 60]);
+  assert.ok(hitTimes(objects).every((time, index, all) => time >= (all[index - 1] ?? 0)));
 });
 
 test('hits on time keep the combo and are worth everything', () => {

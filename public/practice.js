@@ -93,6 +93,12 @@ export function ballOf(object, time) {
   return [0, 1].map((axis) => object.path[index * 2 + axis] + (object.path[index * 2 + 2 + axis] - object.path[index * 2 + axis]) * rest);
 }
 
+/** When the pattern makes a sound: at every circle, and at every end of a slider it reaches. */
+export function hitTimes(objects) {
+  return objects.flatMap(({ kind, t, end, slides }) => (kind === 'slider'
+    ? Array.from({ length: slides + 1 }, (_, index) => t + (end - t) * index / slides) : [t])).sort((a, b) => a - b);
+}
+
 /** The same shape as a map's scene from the server. */
 export function practiceScene() {
   const objects = [];
