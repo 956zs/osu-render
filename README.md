@@ -179,8 +179,8 @@ render option is `speedProfile` (`fast`, `balanced` or `quality`); any other val
 
 Drop an `.osk` file anywhere on the page, or open **Skins** and choose one with **Upload .osk**. The skin is installed on
 the server and selected for your next render; it stays in the list for later renders. **Skins** shows every
-installed skin on its own menu background. Choose one to see a short pattern drawn with it: play it with the mouse, or
-with Z and X, and you hear the skin's own hit sounds. Below it are the parts the skin brings: circles, slider, cursor,
+installed skin on its own menu background. Choose one to see a short pattern drawn with it and to hear the
+skin's own hit sounds, softly; the button under the pattern turns them off. Play it yourself with the mouse, or with Z and X. Below it are the parts the skin brings: circles, slider, cursor,
 digits, combo and hit results. **Use this skin** takes it for your renders; so does the **Skin** list on the first page.
 Turn on
 **Use the skin's cursor** (under **All settings**) to draw the skin's cursor instead of danser's. Uploading a skin with the same name

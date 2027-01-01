@@ -188,8 +188,8 @@ se rechaza con `INVALID_OPTIONS`.
 
 Suelta un archivo `.osk` en cualquier parte de la página, o abre **Skins** y elígelo con **Subir .osk**. El skin se instala
 en el servidor y se usará en tu próximo render; después sigue en la lista para otros renders. **Skins** muestra cada
-skin instalado sobre su propio fondo de menú. Al elegir uno aparece un patrón corto dibujado con él: juégalo con el
-ratón, o con Z y X, y oirás los sonidos del propio skin. Debajo están las partes que trae: círculos, slider, cursor, números,
+skin instalado sobre su propio fondo de menú. Al elegir uno aparece un patrón corto dibujado con él y se oyen, a
+bajo volumen, los sonidos del propio skin; el botón bajo el patrón los silencia. Juégalo tú con el ratón, o con Z y X. Debajo están las partes que trae: círculos, slider, cursor, números,
 combo y resultados. **Usar este skin** lo pone en tus renders, igual que la lista **Skin** de la primera página.
 Activa **Usar el cursor del skin** (en **Todos los ajustes**) para usar el cursor del skin en lugar del de danser. Si subes un skin con el mismo nombre, reemplaza al anterior.
 
