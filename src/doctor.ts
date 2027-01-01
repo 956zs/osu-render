@@ -4,11 +4,13 @@ import path from 'node:path';
 import { getPaths, settings } from './config.js';
 import { RenderDatabase } from './database.js';
 import { collectDiagnostics } from './diagnostics.js';
+import { logTo } from './logger.js';
 import { PreflightService } from './preflight.js';
 import { redactText } from './platform.js';
 import { Updater } from './updater.js';
 
-// stdout carries only the JSON report in --json mode; route any stray console output to stderr.
+// stdout carries only the JSON report in --json mode; the log and any stray console output go to stderr.
+logTo(process.stderr);
 console.log = console.error;
 console.info = console.error;
 
