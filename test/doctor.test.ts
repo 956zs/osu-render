@@ -6,8 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 
 const DOCTOR = path.resolve('dist/src/doctor.js');
+/** No test asks GitHub for a newer version: the question fails, as it does without a connection. */
+const OFFLINE = 'data:text/javascript,globalThis.fetch=async()=>{throw new TypeError("offline")}';
 
-test('doctor --json prints only the JSON report and exits 1 without an encoder', async () => {
+test('doctor --json prints only the JSON report, also offline, and exits 1 without an encoder', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'osu-render-doctor-'));
   const emptyPath = path.join(directory, 'empty-path');
   await mkdir(emptyPath);
@@ -21,7 +23,7 @@ test('doctor --json prints only the JSON report and exits 1 without an encoder',
     REPORT_WEBHOOK_URL: 'https://discord.com/api/webhooks/1234567890/doctor-webhook-token',
   });
   try {
-    const child = spawn(process.execPath, [DOCTOR, '--json'], { cwd: directory, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, ['--import', OFFLINE, DOCTOR, '--json'], { cwd: directory, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -40,6 +42,7 @@ test('doctor --json prints only the JSON report and exits 1 without an encoder',
       assert.ok(!stdout.includes(secret) && !stderr.includes(secret), secret);
     }
     assert.match(stderr, /Report written to/);
+    assert.match(stderr, /update_check_failed/);
     const files = await readdir(path.join(directory, 'data', 'diagnostics'));
     assert.equal(files.length, 1);
     assert.match(files[0], /^doctor-.*\.json$/);
