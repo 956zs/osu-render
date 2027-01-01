@@ -43,6 +43,8 @@ const BAR_STEP = 5;
 const BREAK_MS = 900;
 
 const WHITE = '#ffffff';
+/** The cursors of a battle, as in its video. */
+const BATTLE_COLORS = ['hsl(205 100% 62%)', 'hsl(0 100% 62%)'];
 const BLACK = '#000000';
 const STRIP_REST = '#34363e';
 /** Combo colours darker than this are lightened in the strip: it stands on the dark page, not on a picture. */
@@ -493,6 +495,7 @@ export class Stage {
     for (const index of shown.reverse()) this.object(g, index);
     if (scene.practice) this.results(g, height);
     if (this.hand) this.handCursor(g);
+    else if (scene.play && scene.rival) [scene.play, scene.rival].forEach((play, index) => this.cursor(g, play.cursor, time, BATTLE_COLORS[index]));
     else if (scene.play) this.cursor(g, scene.play.cursor, time);
   }
 
@@ -522,8 +525,9 @@ export class Stage {
     this.drawCursor(g, points, (this.options.cursorSize ?? 12) * CURSOR_SCALE * this.scale, WHITE);
   }
 
-  drawCursor(g, points, r, color) {
-    this.painter.pointer(g, points, r, { own: this.options.useSkinCursor === true, height: this.playfield.clientHeight, color });
+  /** `skin`: the skin's cursor may be used. Two of them on one playfield could not be told apart. */
+  drawCursor(g, points, r, color, skin = true) {
+    this.painter.pointer(g, points, r, { own: skin && this.options.useSkinCursor === true, height: this.playfield.clientHeight, color });
   }
 
   visible() {
@@ -673,7 +677,7 @@ export class Stage {
 
   colors() { return comboColors(this.scene, this.painter.skin, this.options); }
 
-  cursor(g, { t, x, y }, time) {
+  cursor(g, { t, x, y }, time, battle = null) {
     if (!t.length || time < t[0]) return;
     let index = this.cursorIndex(t, time);
     const at = (moment) => {
@@ -684,8 +688,8 @@ export class Stage {
     };
     const r = (this.options.cursorSize ?? 12) * CURSOR_SCALE * this.scale;
     const points = Array.from({ length: TRAIL_POINTS }, (_, step) => at(time - step * TRAIL_MS / TRAIL_POINTS * this.scene.rate));
-    const color = this.options.cursorRainbow ? `hsl(${Math.round(time / 8) % 360} 100% 65%)` : WHITE;
-    this.drawCursor(g, points, r, color);
+    const color = battle ?? (this.options.cursorRainbow ? `hsl(${Math.round(time / 8) % 360} 100% 65%)` : WHITE);
+    this.drawCursor(g, points, r, color, !battle);
   }
 
   cursorIndex(times, time) {

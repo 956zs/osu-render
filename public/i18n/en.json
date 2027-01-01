@@ -103,6 +103,17 @@
     "confirmDelete": "Delete the video, replay and log of this render? This can't be undone.",
     "failed": "That didn't work. Try again."
   },
+  "battle": {
+    "open": "Battle",
+    "choose": "Choose replay",
+    "clear": "Remove {player}",
+    "view": "Battle view",
+    "split": "Side by side",
+    "shared": "One playfield",
+    "start": "Render battle",
+    "uploaded": "Uploaded replays",
+    "line": "{first} vs {second}"
+  },
   "status": {
     "uploaded": "Uploaded",
     "resolving": "Finding beatmap",
@@ -143,7 +154,10 @@
     "UPDATE_NOT_PORTABLE": "In-app updates only work in the Windows portable zip started with start.bat. Update a source install with git pull.",
     "UPDATE_BUSY": "A render is still running or an update is already in progress. Try again once it finishes.",
     "UPDATE_FAILED": "The update couldn't be downloaded or verified. Nothing was changed. Try again later.",
-    "REPLAY_GONE": "The replay of this render was deleted. Add the file again."
+    "REPLAY_GONE": "The replay of this render was deleted. Add the file again.",
+    "BATTLE_SAME_REPLAY": "Both files are the same replay. Choose two different ones.",
+    "BATTLE_OTHER_MAP": "These replays are of different maps. Choose two of the same difficulty.",
+    "BATTLE_OTHER_SPEED": "These replays were played at different speeds, for example one with DT. Choose two with the same speed."
   },
   "settings": {
     "title": "All settings",

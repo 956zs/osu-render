@@ -330,7 +330,7 @@ test('page is split into same-origin files and never renders text as HTML', asyn
   assert.doesNotMatch(css, /@import|url\(\s*["']?(?:https?:)?\/\//);
   assert.deepEqual(css.match(/url\([^)]*\)/g), ['url("/mona-sans.woff2")'], 'the typeface is a file of this server');
   const imports = [...script.matchAll(/^import .* from '\.(\/[\w-]+\.js)';$/gm)].map((match) => match[1]);
-  assert.deepEqual(imports, ['/practice.js', '/queue.js', '/scene.js', '/skin-parts.js', '/skin-sounds.js']);
+  assert.deepEqual(imports, ['/battle.js', '/practice.js', '/queue.js', '/scene.js', '/skin-parts.js', '/skin-sounds.js']);
   assert.equal(script.match(/^import .*$/gm)?.length, imports.length);
   const server = await readFile('src/http.ts', 'utf8');
   for (const file of imports) assert.ok(server.includes(`'${file}': ['${file.slice(1)}'`), `the server hands out ${file}`);

@@ -103,6 +103,17 @@
     "confirmDelete": "要刪除這次渲染的影片、replay 與日誌嗎？刪除後無法復原。",
     "failed": "沒有成功，請再試一次。"
   },
+  "battle": {
+    "open": "對戰",
+    "choose": "選擇 replay",
+    "clear": "移除 {player}",
+    "view": "對戰畫面",
+    "split": "左右分割",
+    "shared": "同一場",
+    "start": "渲染對戰",
+    "uploaded": "已上傳的 replay",
+    "line": "{first} 對 {second}"
+  },
   "status": {
     "uploaded": "已上傳",
     "resolving": "尋找圖譜中",
@@ -143,7 +154,10 @@
     "UPDATE_NOT_PORTABLE": "只有用 start.bat 啟動的 Windows 可攜版 zip 才能在程式內更新。從原始碼安裝的請用 git pull 更新。",
     "UPDATE_BUSY": "還有影片正在算圖，或已經在更新中。等它完成後再試一次。",
     "UPDATE_FAILED": "無法下載或驗證更新，沒有任何檔案被變更。請稍後再試。",
-    "REPLAY_GONE": "這次渲染的 replay 已經刪除，請重新加入檔案。"
+    "REPLAY_GONE": "這次渲染的 replay 已經刪除，請重新加入檔案。",
+    "BATTLE_SAME_REPLAY": "兩邊是同一個 replay，請選兩個不同的。",
+    "BATTLE_OTHER_MAP": "這兩個 replay 不是同一張圖，請選同一個難度的。",
+    "BATTLE_OTHER_SPEED": "這兩個 replay 的速度不一樣（例如只有一邊開 DT），請選速度相同的。"
   },
   "settings": {
     "title": "所有設定",

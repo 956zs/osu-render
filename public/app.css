@@ -19,6 +19,8 @@
   --color-track: rgb(255 255 255 / .2);
   --color-veil: rgb(0 0 0 / .62);
   --color-progress: #ff6aa9;
+  --color-first: #3db1ff;
+  --color-rival: #ff3d3d;
   --color-warn: #ffb224;
   --color-bad: #ff8f86;
   --color-none: rgb(0 0 0 / 0);
@@ -257,6 +259,24 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .preset-save .primary { flex: none; min-height: 40px; }
 #presetStatus { margin-top: 16px; }
 
+/* two replays for one battle; the dots have the colours of the cursors in the video */
+#battleDialog > * + * { margin-top: 18px; }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.side-slot { position: relative; }
+.choose { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 124px; padding: 14px; border-radius: 12px; background: var(--color-raised); }
+.choose:hover { background: var(--color-raised-hover); }
+.choose[data-empty="true"] { align-items: center; font-weight: 600; }
+.choose b, .offer b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.choose:not([data-empty="true"]) b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--color-first); }
+.side-slot[data-side="1"] .choose b::before { background: var(--color-rival); }
+:is(.choose, .offer) .line { display: flex; flex-wrap: wrap; gap: 0 12px; white-space: normal; }
+.side-slot .act { top: 2px; right: 2px; margin: 0; }
+#battleMap { display: flex; flex-wrap: wrap; gap: 0 18px; min-height: 1.45em; overflow-wrap: anywhere; }
+#battleStart { width: 100%; min-height: 40px; }
+#battleDialog h3 { margin: 0 0 4px; padding-top: 8px; font-size: var(--size-text); font-weight: 550; }
+.offer { display: grid; width: calc(100% + 24px); margin-inline: -12px; padding: 8px 12px; border-radius: 12px; }
+.offer:hover { background: var(--color-raised); }
+
 /* skins: every part of the one on the screen, one kind in a row */
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 28px 32px; padding-top: 32px; }
 .parts dt { color: var(--color-second); }
@@ -290,7 +310,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 @media (max-width: 1500px) {
   :root { --thumb: 88px; }
   .seg { font-size: 14px; }
-  .seg label { flex-basis: auto; }
+  .seg:has(label:nth-of-type(3)) label { flex-basis: auto; }
 }
 
 /* Less wide: the settings go under the render and open when they are asked for. */
@@ -315,8 +335,8 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
   .lang-box .icon { display: block; width: 22px; height: 22px; }
   .lang { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
   .lang-box:has(:focus-visible) { outline: 2px solid var(--color-ink); border-radius: var(--round); }
-  .top .primary { flex: none; width: 40px; min-height: 40px; padding: 0; }
-  .top .primary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #battleOpen, .top .primary { flex: none; width: 40px; min-height: 40px; padding: 0; }
+  #battleOpen span, .top .primary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bench { flex-direction: column; height: auto; }
   .work { order: -1; flex: none; overflow: visible; }
   .now { padding: 12px var(--edge) 0; }

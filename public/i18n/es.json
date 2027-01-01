@@ -103,6 +103,17 @@
     "confirmDelete": "¿Borrar el video, el replay y el registro de este render? No se puede deshacer.",
     "failed": "No ha funcionado. Inténtalo de nuevo."
   },
+  "battle": {
+    "open": "Duelo",
+    "choose": "Elegir replay",
+    "clear": "Quitar {player}",
+    "view": "Vista del duelo",
+    "split": "Lado a lado",
+    "shared": "Mismo campo",
+    "start": "Renderizar duelo",
+    "uploaded": "Replays subidos",
+    "line": "{first} vs {second}"
+  },
   "status": {
     "uploaded": "Subido",
     "resolving": "Buscando el mapa",
@@ -143,7 +154,10 @@
     "UPDATE_NOT_PORTABLE": "Las actualizaciones desde la app solo funcionan en el zip portable de Windows iniciado con start.bat. Si instalaste desde el código fuente, actualiza con git pull.",
     "UPDATE_BUSY": "Todavía hay un render en curso o ya se está actualizando. Inténtalo de nuevo cuando termine.",
     "UPDATE_FAILED": "No se pudo descargar o verificar la actualización. No se cambió nada. Inténtalo más tarde.",
-    "REPLAY_GONE": "El replay de este render se borró. Añade el archivo otra vez."
+    "REPLAY_GONE": "El replay de este render se borró. Añade el archivo otra vez.",
+    "BATTLE_SAME_REPLAY": "Los dos archivos son el mismo replay. Elige dos distintos.",
+    "BATTLE_OTHER_MAP": "Estos replays son de mapas distintos. Elige dos de la misma dificultad.",
+    "BATTLE_OTHER_SPEED": "Estos replays se jugaron a velocidades distintas, por ejemplo uno con DT. Elige dos con la misma velocidad."
   },
   "settings": {
     "title": "Todos los ajustes",

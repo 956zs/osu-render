@@ -1,6 +1,8 @@
 // osu-render web UI. Plain ES modules, no build step: every dynamic text goes through textContent or DOM APIs.
 // The queue stands on the left, the render on the screen in the middle, its settings on the right. What the picture
-// looks like is up to scene.js, how renders are grouped to queue.js; this file decides what is shown.
+// looks like is up to scene.js, how renders are grouped to queue.js, which replays can battle to battle.js; this file
+// decides what is shown.
+import { Picks, readReplay } from './battle.js';
 import { Hands, hitTimes, practiceScene } from './practice.js';
 import { ENDED_STATUSES, RUNNING_STATUSES, UploadLine, WAITING_STATUSES, changesBetween, etaSeconds, followed, groupsOf, moved, namesOfFile, secondsLeft, sharedOptions, withChanges } from './queue.js';
 import { BUILT_IN_SKIN, Stage, Strip, bestMoment, comboColors, drawSkin, songSpan } from './scene.js';
@@ -62,6 +64,8 @@ const HAND_IDLE_TOUCH_MS = 1600;
 /** The pattern's sounds are handed over this long before their time: pictures come too unevenly to start them. */
 const SOUND_AHEAD_MS = 120;
 const HIT_KEYS = ['KeyZ', 'KeyX'];
+/** What players call a play without mods, in every language. */
+const NO_MODS = 'NM';
 const LAZY_MARGIN = '400px';
 const FILM_STEP_S = 5;
 /** osu!'s screen is 480 lines high; the playfield takes 384 of them and stands 8 lower than the middle. */
@@ -90,6 +94,18 @@ const updateNoteList = $('#updateNoteList');
 const addReplays = $('#addReplays');
 const chooseReplays = $('#chooseReplays');
 const fileInput = $('#file');
+const battleOpen = $('#battleOpen');
+const battleFiles = $('#battleFiles');
+const battleDialog = $('#battleDialog');
+const battleClose = $('#battleClose');
+const battleSides = $('#battleSides');
+const battleMap = $('#battleMap');
+const battleLooks = [...document.querySelectorAll('[name="battleLook"]')];
+const battleStart = $('#battleStart');
+const battleError = $('#battleError');
+const battleOffers = $('#battleOffers');
+const battleList = $('#battleList');
+const battleView = $('#battleView');
 const tokenField = $('#tokenField');
 const tokenError = $('#tokenError');
 const tokenSection = $('#tokenSection');
@@ -252,6 +268,12 @@ let column = { options: DEFAULT_OPTIONS, mixed: new Set() };
 let columnKey = null;
 // Renders that are being started again.
 const restarting = new Set();
+/** The battle in its panel, which of the two sides waits for a file, and what the panel shows. */
+const picks = new Picks();
+let battleSide;
+let battleProblem = null;
+let battleBusy = false;
+let battleKey = null;
 let retryingAll = false;
 let pendingChange = null;
 let changeTimer = null;
@@ -320,6 +342,9 @@ for (const control of optionControls) {
 }
 for (const choose of [addReplays, chooseReplays]) choose.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => { const files = [...fileInput.files]; fileInput.value = ''; addFiles(files); });
+battleOpen.addEventListener('click', openBattle);
+battleFiles.addEventListener('change', () => { const files = [...battleFiles.files]; battleFiles.value = ''; pickFiles(files, battleSide); });
+battleStart.addEventListener('click', startBattle);
 cancelAll.addEventListener('click', cancelWaiting);
 retryAll.addEventListener('click', retryUnfinished);
 clearUnfinished.addEventListener('click', removeUnfinished);
@@ -419,7 +444,7 @@ waitingRows.addEventListener('keydown', (event) => {
 
 moreSettings.addEventListener('click', () => { drawer.showModal(); settingsSearch.focus(); });
 presetsOpen.addEventListener('click', () => presetsDialog.showModal());
-for (const [dialog, close] of [[drawer, drawerClose], [presetsDialog, presetsClose]]) {
+for (const [dialog, close] of [[drawer, drawerClose], [presetsDialog, presetsClose], [battleDialog, battleClose]]) {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => { if (event.target === dialog && !isInside(dialog, event)) dialog.close(); });
 }
@@ -460,6 +485,7 @@ window.addEventListener('drop', async (event) => {
   const files = await droppedFiles(event.dataTransfer);
   const skin = files.find((file) => isSkin(file));
   const replays = files.filter((file) => !isSkin(file));
+  if (battleDialog.open) { pickFiles(replays); return; }
   if (replays.length) { goTo('render'); addFiles(replays); }
   if (skin) { if (!replays.length) goTo('skins'); uploadSkin(skin); }
 });
@@ -826,6 +852,7 @@ function lockSettings(locked) {
 }
 function renderSettings() {
   const { waiting } = groupsOf(items ?? []);
+  battleView.hidden = !(targetId ? [findItem(targetId)] : [...waiting, shownItem()]).some((item) => item?.rival);
   // With a choice under it the choice says which ones.
   settingsTitle.textContent = !settingsTarget.hidden ? t('settings.open') : waiting.length ? t('settings.waiting', { count: waiting.length }) : t('settings.next');
   targetAll.textContent = waiting.length ? t('settings.all', { count: waiting.length }) : t('settings.next');
@@ -914,7 +941,7 @@ function shownItem() {
 }
 function renderAll() {
   if (!route || !messages) return;
-  syncTarget(); renderBlocks(); renderQueue(); renderJob(); renderSettings();
+  syncTarget(); renderBlocks(); renderQueue(); renderJob(); renderSettings(); renderBattle();
   if (route === 'render') syncPicture();
 }
 async function loadQueue() {
@@ -998,6 +1025,7 @@ function renderBlocks() {
   const empty = items !== null && !shownItem() && !uploads.open.length && !pinnedId;
   first.hidden = !empty;
   addReplays.hidden = route !== 'render' || tokenNeeded || empty;
+  battleOpen.hidden = route !== 'render' || tokenNeeded;
   skinAdd.hidden = route !== 'skins';
 }
 function renderQueue() {
@@ -1125,7 +1153,7 @@ function rowName(item) {
 function rowLine(item) {
   if (item.error) return errorText(item.error);
   if (item.status === 'cancelled' || !item.beatmap?.version) return statusText(item);
-  return item.beatmap.version;
+  return item.rival ? battleText(item.player, item.rival.player) : item.beatmap.version;
 }
 /** The one thing to do with a row without opening it. */
 function rowAction(item, group) {
@@ -1170,6 +1198,103 @@ function replaySent(id, entry, wanted) {
   // It stands in the list right away; the next answer of the server fills it in.
   items = [...(items ?? []), { id, status: 'resolving', progress: 0, fileName: entry.name, options: nextOptions, createdAt: Date.now() }];
   loadQueueIn(uploads.open.length > 1 ? RUNNING_POLL_MS : 0);
+}
+
+// ---- two replays in one video ----
+function openBattle() {
+  battleProblem = null;
+  for (const radio of battleLooks) radio.checked = radio.value === nextOptions.battleView;
+  renderBattle(true);
+  battleDialog.showModal();
+}
+/** The files go to the side that asked for them, then to the other one. */
+async function pickFiles(files, side) {
+  battleProblem = null;
+  for (const [index, file] of files.slice(0, 2).entries()) {
+    const replay = readReplay(await file.arrayBuffer().catch(() => new ArrayBuffer(0)));
+    if (replay) picks.put({ ...replay, file, names: namesOfFile(file.name) }, files.length > 1 ? index : side);
+    else battleProblem = { code: 'INVALID_REPLAY' };
+  }
+  renderBattle();
+}
+function pickRender(item) {
+  battleProblem = null;
+  picks.put({ id: item.id, player: item.player, mods: item.mods, playedAt: item.playedAt, checksum: item.beatmap.checksum });
+  renderBattle();
+  (battleSides.querySelector('[data-empty="true"]') ?? battleStart).focus();
+}
+/** Only what has changed is drawn again: whoever is at a button stays there. `force`: the panel is about to open. */
+function renderBattle(force = false) {
+  if (!force && !battleDialog.open) return;
+  const offers = picks.full ? [] : picks.offers(items ?? []);
+  const problem = battleProblem ?? picks.problem;
+  const key = JSON.stringify([currentLanguage, picks.sides, problem, battleBusy, offers.map((item) => item.id)]);
+  if (key === battleKey) return;
+  battleKey = key;
+  battleSides.replaceChildren(...picks.sides.map(battleSlot));
+  // A file only has its own name; a render of the same map knows what it is called.
+  const map = picks.map && (items?.find(({ beatmap }) => beatmap?.title && beatmap.checksum === picks.map)?.beatmap ?? picks.sides.find(Boolean).names);
+  battleMap.replaceChildren(...[map?.title, map?.version].filter(Boolean).map((text) => element('span', '', text)));
+  battleStart.setAttribute('aria-disabled', String(!picks.ready || battleBusy));
+  battleError.textContent = errorText(problem);
+  battleOffers.hidden = offers.length === 0;
+  battleList.replaceChildren(...offers.map((item) => {
+    const row = element('li', '');
+    const choose = button('', 'offer', () => pickRender(item));
+    // Once the map is known every row has the same one.
+    choose.append(element('b', '', picks.map ? item.player : rowName(item)), playedLine(item, picks.map ? null : item.player));
+    row.append(choose);
+    return row;
+  }));
+}
+function battleSlot(pick, side) {
+  const slot = element('div', 'side-slot');
+  slot.dataset.side = String(side);
+  const choose = button('', 'choose', () => { battleSide = side; battleFiles.click(); });
+  choose.dataset.empty = String(!pick);
+  if (!pick) { choose.textContent = t('battle.choose'); slot.append(choose); return slot; }
+  choose.append(element('b', '', pick.player), playedLine(pick));
+  slot.append(choose, iconButton('i-x', t('battle.clear', { player: pick.player }), 'act', () => {
+    picks.clear(side); battleProblem = null; renderBattle(); battleSides.children[side].querySelector('.choose').focus();
+  }));
+  return slot;
+}
+function playedLine({ mods, playedAt }, player = null) {
+  const line = element('span', 'line');
+  line.append(...[player, mods, formatTime(playedAt)].filter(Boolean).map((text) => element('span', '', text)));
+  return line;
+}
+function battleText(first, second) {
+  return t('battle.line', { first, second });
+}
+async function startBattle() {
+  if (!picks.ready || battleBusy) return;
+  const sides = [...picks.sides];
+  nextOptions = { ...nextOptions, battleView: battleLooks.find((radio) => radio.checked).value };
+  storageSet(localStorage, LAST_OPTIONS_STORAGE_KEY, JSON.stringify(nextOptions));
+  const options = nextOptions;
+  const form = new FormData();
+  form.append('options', JSON.stringify(options));
+  ['replay', 'rival'].forEach((name, side) => form.append(name, sides[side].file ?? sides[side].id));
+  battleBusy = true; battleProblem = null; renderBattle();
+  let response = null;
+  try { response = await api('/api/battles', { method: 'POST', body: form }); } catch { /* said below */ }
+  const data = response && await readJson(response);
+  battleBusy = false;
+  if (!response?.ok || typeof data?.id !== 'string') {
+    battleProblem = data?.error ?? { key: 'job.uploadFailed' };
+    renderBattle();
+    return;
+  }
+  sides.forEach((_, side) => picks.clear(side));
+  battleDialog.close();
+  const [{ player, mods, file }, rival] = sides;
+  changes += 1;
+  items = [...(items ?? []), { id: data.id, status: 'resolving', progress: 0, fileName: file?.name ?? findItem(sides[0].id)?.fileName, options, player, mods,
+    rival: { player: rival.player, mods: rival.mods }, createdAt: Date.now() }];
+  if (ENDED_STATUSES.includes(shownItem()?.status) && jobVideo.paused) follow();
+  renderAll();
+  loadQueueIn(0);
 }
 
 // ---- what can be done with renders ----
@@ -1304,7 +1429,8 @@ function renderJob() {
   const problem = jobProblem ?? item?.error;
 
   setText(jobTitle, missing ? t('job.notFound') : rowName(item ?? uploadRow(upload)));
-  const names = [item?.beatmap?.artist, item?.beatmap?.version ?? namesOfFile(item?.fileName ?? upload?.name).version].filter(Boolean);
+  const names = [item?.rival ? battleText(item.player, item.rival.player) : null, item?.beatmap?.artist,
+    item?.beatmap?.version ?? namesOfFile(item?.fileName ?? upload?.name).version].filter(Boolean);
   if (jobMap.dataset.names !== names.join('\n')) { jobMap.dataset.names = names.join('\n'); jobMap.replaceChildren(...names.map((name) => element('span', '', name))); }
 
   const value = status === 'completed' ? 100 : percent(item?.progress);
@@ -1354,14 +1480,16 @@ function renderDetails() {
 }
 /** Facts about a render: [label, value] pairs, only what is known. */
 function renderFacts(item) {
-  const play = picture.id === item.id ? picture.scene?.play : null;
+  const { play, rival } = (picture.id === item.id ? picture.scene : null) ?? {};
   const { options } = item;
+  // Of a battle: what the one has against what the other has.
+  const played = (read) => (item.rival ? play && rival && battleText(read(play), read(rival)) : play && read(play));
   return [
-    [t('facts.player'), item.player],
-    [t('facts.score'), play ? groupsOfThree(play.score) : null],
-    [t('facts.accuracy'), play ? `${(play.accuracy * 100).toFixed(2)}%` : null],
-    [t('facts.combo'), play ? `${play.maxCombo}×` : null],
-    [t('facts.mods'), item.mods],
+    [t('facts.player'), item.rival ? battleText(item.player, item.rival.player) : item.player],
+    [t('facts.score'), played(({ score }) => groupsOfThree(score))],
+    [t('facts.accuracy'), played(({ accuracy }) => `${(accuracy * 100).toFixed(2)}%`)],
+    [t('facts.combo'), played(({ maxCombo }) => `${maxCombo}×`)],
+    [t('facts.mods'), item.rival && (item.mods || item.rival.mods) ? battleText(item.mods || NO_MODS, item.rival.mods || NO_MODS) : item.mods],
     [t('facts.mapper'), item.beatmap?.creator],
     [t('facts.length'), typeof item.beatmap?.length === 'number' ? formatClock(item.beatmap.length) : null],
     [t('settings.skin.select'), options ? skinLabel(options.skin) : null],
