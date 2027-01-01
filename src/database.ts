@@ -321,6 +321,11 @@ export class RenderDatabase {
       AND status IN (${FINISHED_STATUSES}) AND files_deleted_at IS NULL`).all(now) as RenderRow[];
   }
 
+  /** Renders that ended and whose files should still be there. */
+  rendersWithFiles(): RenderRow[] {
+    return this.db.prepare(`SELECT * FROM renders WHERE status IN (${FINISHED_STATUSES}) AND files_deleted_at IS NULL`).all() as RenderRow[];
+  }
+
   /** The row stays so history can show the render with its files gone. */
   markFilesDeleted(id: string, now = Date.now()): void {
     this.db.prepare(`UPDATE renders SET files_deleted_at = ?, video_path = NULL, updated_at = ?
