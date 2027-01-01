@@ -98,7 +98,7 @@ answering means unavailable. An unavailable plugin is skipped even when a render
 ### `videoStage(ctx)` → result
 
 Called after danser finished (and after earlier plugins; enabled plugins run in id order), only for renders that
-enabled the plugin. Return:
+enabled the plugin. Never called for battles: `ctx` describes one replay. Return:
 
 - `{ status: 'applied', output, note? }` — `output` is a new video with sound, a file (no link) **inside
   `ctx.workDir`**; it replaces the video. Without a picture or a sound track it is refused. Never write to `ctx.video.path` yourself.

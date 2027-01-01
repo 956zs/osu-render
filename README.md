@@ -24,6 +24,7 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
 - [Speed profiles](#speed-profiles)
 - [Custom skins](#custom-skins)
 - [Queue and retention](#queue-and-retention)
+- [Battles](#battles)
 - [Local osu! Songs folder](#local-osu-songs-folder)
 - [Plugins](#plugins)
 - [Updating](#updating)
@@ -55,7 +56,9 @@ mirror, renders it with danser and gives you a 360p, 480p, 720p or 1080p, 60 FPS
   option in a searchable **All settings** panel, named presets saved in your browser and **Reset to defaults**.
 - Upload only the replay. The beatmap is found by its checksum through the osu! API, downloaded from
   configurable mirrors (with fallback) and checked against the replay's MD5 before rendering.
-- 360p, 480p, 720p or 1080p at 60 FPS, H.264 video with AAC audio.
+- **Battle**: two replays of the same map in one video, side by side or on one playfield.
+- 360p, 480p, 720p or 1080p at 60 FPS, H.264 video with AAC audio. Telegram and Discord show the results screen as its
+  thumbnail.
 - Speed profiles (**Fastest**, **Balanced**, **Best picture**) that trade render time for image quality.
 - Per-render visual options: skip intro, volumes, background dim/blur/parallax, bloom, playfield scale,
   cursor size/trail/effects, skin or beatmap colours, HUD elements and hit object details.
@@ -219,6 +222,19 @@ log right away.
 
 Videos, replays and logs of finished, failed and cancelled renders are kept for `VIDEO_RETENTION_HOURS` hours
 (default 24, from 1 to 720) and then deleted automatically. Set it in `.env` and restart.
+
+## Battles
+
+**Battle** takes two replays of the same difficulty: drop or choose `.osr` files, or pick replays you have already
+uploaded. The first player is blue, the second red.
+
+- **Side by side** shows each play whole, with its own score, combo and results screen. The song plays once, with the hit
+  sounds of both. It takes a little more than twice as long as one render, because danser plays the map once for each player.
+- **One playfield** shows both cursors on the same map, with the two scores in the corners. It takes as long as one render
+  and has no results screen.
+
+Both replays have to be played at the same speed: one with DT and one without cannot be shown together. Other mods may
+differ. On one playfield the map then has only the mods that both used. [Plugins](#plugins) do not run for battles.
 
 ## Local osu! Songs folder
 
@@ -619,7 +635,8 @@ If `AUTH_TOKEN` is set, add `-H "Authorization: Bearer $AUTH_TOKEN"` to every `/
 | Method & path | Description |
 | --- | --- |
 | `POST /api/renders` | Multipart upload: `replay` (the `.osr`, max 5 MiB) and optional `options` (JSON string). Returns `{ "id", "status" }`. |
-| `GET /api/renders/:id` | `own` (whether the render is yours: only then can you cancel or change it), job status, progress, queue position, beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
+| `POST /api/battles` | Multipart upload: `replay` and `rival`, each an `.osr` or the id of one of your renders, and optional `options` (JSON string; `battleView` is `split` or `shared`). Returns `{ "id", "status" }`. Errors `BATTLE_SAME_REPLAY`, `BATTLE_OTHER_MAP` and `BATTLE_OTHER_SPEED` (400). |
+| `GET /api/renders/:id` | `own` (whether the render is yours: only then can you cancel or change it), job status, progress, queue position, `player`, `playedAt`, for a battle `rival` (`player`, `mods`), beatmap (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), output format, `startedAt`, `renderMs` and error. While rendering, `speed` (a number such as `1.42`) and `eta` (text as printed by danser); once completed, `avgSpeed` (average render speed, e.g. `1.82`) and `previewUrl` (a signed video link, see below). |
 | `GET /api/renders/:id/video` | The finished MP4, named `Artist - Title [Version].mp4`. Supports HTTP `Range`. Also accepts the signed `previewUrl` (`?exp=<unix seconds>&sig=<hex>`) instead of the Bearer header, so a `<video>` element can play it. Signed links expire after `preview.ttlSeconds` (default 1 hour) and stop working when the service restarts (the key is random per process); an invalid or expired link returns `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancel your own job. |
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: other settings for your own render while it waits; those that are not sent stay as they are. Error `RENDER_ACTIVE` (409) once it has started. |

@@ -25,6 +25,7 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
 - [Perfiles de velocidad](#perfiles-de-velocidad)
 - [Skins personalizados](#skins-personalizados)
 - [Cola y tiempo de conservación](#cola-y-tiempo-de-conservación)
+- [Duelos](#duelos)
 - [Carpeta Songs local de osu!](#carpeta-songs-local-de-osu)
 - [Plugins](#plugins)
 - [Actualizar](#actualizar)
@@ -57,7 +58,9 @@ con la API de osu!, lo descarga de un mirror, lo renderiza con danser y te entre
   **Restablecer valores**.
 - Solo subes el replay. El mapa se busca por su checksum con la API de osu!, se descarga de mirrors
   configurables (si uno falla se prueba el siguiente) y se verifica contra el MD5 del replay antes de renderizar.
-- 360p, 480p, 720p o 1080p a 60 FPS, video H.264 con audio AAC.
+- **Duelo**: dos replays del mismo mapa en un solo video, lado a lado o en el mismo campo.
+- 360p, 480p, 720p o 1080p a 60 FPS, video H.264 con audio AAC. En Telegram y Discord la miniatura es la pantalla de
+  resultados.
 - Perfiles de velocidad (**Máxima**, **Equilibrada**, **Mejor imagen**) que cambian tiempo de render por calidad de imagen.
 - Opciones visuales por render: saltar la intro, volúmenes, atenuación/desenfoque/paralaje del fondo, bloom,
   escala del área de juego, tamaño/estela/efectos del cursor, colores de la skin o del mapa, elementos del HUD y
@@ -225,6 +228,21 @@ replay y el log.
 
 Los videos, replays y logs de los renders terminados, fallidos y cancelados se guardan durante
 `VIDEO_RETENTION_HOURS` horas (24 por defecto, de 1 a 720) y luego se borran solos. Cámbialo en `.env` y reinicia.
+
+## Duelos
+
+**Duelo** necesita dos replays de la misma dificultad: arrastra o elige archivos `.osr`, o usa replays que ya subiste. El
+primer jugador es azul y el segundo, rojo.
+
+- **Lado a lado** muestra cada partida completa, con su puntuación, su combo y su pantalla de resultados. La canción suena una
+  vez, con los sonidos de golpe de los dos. Tarda algo más del doble que un render, porque danser reproduce el mapa una vez
+  por jugador.
+- **Mismo campo** muestra los dos cursores sobre el mismo mapa, con las dos puntuaciones en las esquinas. Tarda lo mismo que un
+  render y no tiene pantalla de resultados.
+
+Los dos replays deben tener la misma velocidad: uno con DT y otro sin DT no se pueden mostrar juntos. Los demás mods pueden ser
+distintos; en el mismo campo, el mapa lleva entonces solo los mods que usaron los dos. Los [plugins](#plugins) no se ejecutan
+en los duelos.
 
 ## Carpeta Songs local de osu!
 
@@ -641,7 +659,8 @@ Si `AUTH_TOKEN` está definido, agrega `-H "Authorization: Bearer $AUTH_TOKEN"` 
 | Método y ruta | Descripción |
 | --- | --- |
 | `POST /api/renders` | Subida multipart: `replay` (el `.osr`, máx. 5 MiB) y `options` opcional (texto JSON). Devuelve `{ "id", "status" }`. |
-| `GET /api/renders/:id` | `own` (si el render es tuyo: solo entonces puedes cancelarlo o cambiarlo), estado del trabajo, progreso, posición en la cola, mapa (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), formato de salida, `startedAt`, `renderMs` y error. Durante el render, `speed` (un número como `1.42`) y `eta` (texto tal como lo imprime danser); al terminar, `avgSpeed` (velocidad media del render, por ejemplo `1.82`) y `previewUrl` (un enlace firmado al video, ver abajo). |
+| `POST /api/battles` | Subida multipart: `replay` y `rival`, cada uno un `.osr` o el id de uno de tus renders, y `options` opcional (texto JSON; `battleView` es `split` o `shared`). Devuelve `{ "id", "status" }`. Errores `BATTLE_SAME_REPLAY`, `BATTLE_OTHER_MAP` y `BATTLE_OTHER_SPEED` (400). |
+| `GET /api/renders/:id` | `own` (si el render es tuyo: solo entonces puedes cancelarlo o cambiarlo), estado del trabajo, progreso, posición en la cola, `player`, `playedAt`, en un duelo `rival` (`player`, `mods`), mapa (`id`, `beatmapsetId`, `checksum`, `title`, `artist`, `version`), formato de salida, `startedAt`, `renderMs` y error. Durante el render, `speed` (un número como `1.42`) y `eta` (texto tal como lo imprime danser); al terminar, `avgSpeed` (velocidad media del render, por ejemplo `1.82`) y `previewUrl` (un enlace firmado al video, ver abajo). |
 | `GET /api/renders/:id/video` | El MP4 terminado, con el nombre `Artist - Title [Version].mp4`. Soporta HTTP `Range`. También acepta el `previewUrl` firmado (`?exp=<segundos unix>&sig=<hex>`) en lugar del header Bearer, para que un elemento `<video>` pueda reproducirlo. Los enlaces firmados caducan tras `preview.ttlSeconds` (1 hora por defecto) y dejan de funcionar cuando el servicio se reinicia (la clave es aleatoria en cada arranque); un enlace inválido o caducado devuelve `UNAUTHORIZED` (403). |
 | `DELETE /api/renders/:id` | Cancela un trabajo tuyo. |
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`: otros ajustes para tu propio render mientras espera; los que no envías se quedan como están. Error `RENDER_ACTIVE` (409) si ya empezó. |

@@ -23,6 +23,7 @@
 - [速度設定](#速度設定)
 - [自訂皮膚](#自訂皮膚)
 - [佇列與保存期限](#佇列與保存期限)
+- [對戰](#對戰)
 - [本機 osu! Songs 資料夾](#本機-osu-songs-資料夾)
 - [外掛](#外掛)
 - [更新](#更新)
@@ -53,7 +54,8 @@
   「**所有設定**」面板。可以把設定存成具名的預設組合（存在瀏覽器裡），也能「**還原預設值**」。
 - 只需上傳 replay。服務會用 checksum 透過 osu! API 找圖譜，從可設定的 mirror 下載（失敗會換下一個），
   渲染前再比對 replay 的 MD5。
-- 360p、480p、720p 或 1080p、60 FPS，H.264 影像搭配 AAC 音訊。
+- **對戰**：同一張圖的兩個 replay 放在同一支影片，可以左右分割，也可以在同一場。
+- 360p、480p、720p 或 1080p、60 FPS，H.264 影像搭配 AAC 音訊。在 Telegram 與 Discord 上，縮圖會是結算畫面。
 - 速度設定（**最快**、**平衡**、**畫質最好**），在渲染時間與畫質之間取捨。
 - 每個任務可單獨調整畫面：跳過前奏、音量、背景暗度／模糊／視差、Bloom、遊戲區縮放、游標大小／軌跡／特效、
   Skin 或圖譜配色、HUD 元件與 hit object 細節。
@@ -200,6 +202,17 @@ replay 與所有等待中的；點了一個等待中的之後，可以選「**�
 
 完成、失敗與取消的渲染，其影片、replay 與日誌會保留 `VIDEO_RETENTION_HOURS` 小時（預設 24，可設 1 到 720），之後
 自動刪除。在 `.env` 設定後重新啟動即可。
+
+## 對戰
+
+「**對戰**」需要同一個難度的兩個 replay：把 `.osr` 拖進去或選檔案，也可以直接挑已經上傳過的。第一位玩家是藍色，第二位是紅色。
+
+- 「**左右分割**」兩邊各是完整的一場，有自己的分數、combo 與結算畫面。歌只播一次，兩邊的打擊音效都聽得到。因為 danser 要替
+  兩位玩家各跑一次，時間是渲染一個的兩倍多一點。
+- 「**同一場**」兩個游標在同一張圖上，兩邊的分數在角落。時間跟渲染一個一樣，沒有結算畫面。
+
+兩個 replay 的速度要一樣：一個開 DT、一個沒開就不能放在一起。其他 mod 可以不同，這時「同一場」的圖只會套用兩邊都有開的 mod。
+對戰不會執行[外掛](#外掛)。
 
 ## 本機 osu! Songs 資料夾
 
@@ -550,7 +563,8 @@ danser 只檢查編碼器名稱是否存在於 FFmpeg；如果 GPU 或驅動其�
 | 方法與路徑 | 說明 |
 | --- | --- |
 | `POST /api/renders` | multipart 上傳：`replay`（`.osr`，最大 5 MiB）與選用的 `options`（JSON 字串）。回傳 `{ "id", "status" }`。 |
-| `GET /api/renders/:id` | `own`（這個渲染是不是你的，是你的才能取消或更改）、任務狀態、進度、佇列位置、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
+| `POST /api/battles` | multipart 上傳：`replay` 與 `rival`，各是一個 `.osr` 或你自己某個渲染的 id，以及選用的 `options`（JSON 字串；`battleView` 是 `split` 或 `shared`）。回傳 `{ "id", "status" }`。錯誤有 `BATTLE_SAME_REPLAY`、`BATTLE_OTHER_MAP`、`BATTLE_OTHER_SPEED`（400）。 |
+| `GET /api/renders/:id` | `own`（這個渲染是不是你的，是你的才能取消或更改）、任務狀態、進度、佇列位置、`player`、`playedAt`、對戰另有 `rival`（`player`、`mods`）、圖譜（`id`、`beatmapsetId`、`checksum`、`title`、`artist`、`version`）、輸出格式、`startedAt`、`renderMs` 與錯誤。渲染中另有 `speed`（數字，例如 `1.42`）與 `eta`（danser 印出的文字）；完成後有 `avgSpeed`（平均渲染速度，例如 `1.82`）與 `previewUrl`（簽章過的影片連結，見下一列）。 |
 | `GET /api/renders/:id/video` | 完成的 MP4，檔名為 `Artist - Title [Version].mp4`，支援 HTTP `Range`。也接受簽章過的 `previewUrl`（`?exp=<unix 秒數>&sig=<hex>`）取代 Bearer header，讓 `<video>` 元素可以播放。簽章連結在 `preview.ttlSeconds`（預設 1 小時）後失效，服務重新啟動後也會失效（金鑰每次啟動隨機產生）；無效或過期的連結回傳 `UNAUTHORIZED`（403）。 |
 | `DELETE /api/renders/:id` | 取消你自己的任務。 |
 | `PATCH /api/renders/:id` | JSON `{ "options": { … } }`：替你自己還在等待的渲染換設定，沒有送出的設定維持原樣。已經開始時回傳錯誤 `RENDER_ACTIVE`（409）。 |
