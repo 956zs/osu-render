@@ -22,6 +22,7 @@
   --color-warn: #ffb224;
   --color-bad: #ff8f86;
   --color-none: rgb(0 0 0 / 0);
+  --lift: 0 10px 30px rgb(0 0 0 / .5);
 
   --font: "Mona Sans", "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei UI", sans-serif;
   --size-title: 25px;
@@ -75,6 +76,20 @@ h2 { font-size: var(--size-group); font-weight: 650; line-height: 1.35; }
 .field { width: 100%; min-height: 40px; padding: 8px 14px; border: 0; border-radius: var(--round); background: var(--color-raised); }
 .field::placeholder { color: var(--color-second); opacity: 1; }
 textarea.field { min-height: 220px; resize: vertical; }
+
+/* lists to pick from: drawn here where the browser lets the page do it, in the page's colours elsewhere */
+option { background: var(--color-raised); color: var(--color-ink); }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { align-items: center; gap: 10px; }
+  .sign ::picker(select) { width: anchor-size(width); }
+  select::picker-icon { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 2px 0 auto; border: solid currentcolor; border-width: 0 2px 2px 0; rotate: 45deg; }
+  ::picker(select) { position-area: block-end span-inline-start; position-try-fallbacks: block-start span-inline-start, block-end span-inline-end, block-start span-inline-end; max-width: calc(100vw - 2 * var(--edge)); margin: 6px 0; padding: 5px; border: 0; border-radius: 12px; background: var(--color-raised); box-shadow: var(--lift); scrollbar-width: thin; scrollbar-color: var(--color-chosen) var(--color-none); }
+  option { gap: 18px; min-height: 36px; padding: 6px 11px; border-radius: 8px; background: none; font-weight: 550; white-space: normal; overflow-wrap: anywhere; }
+  option:hover { background: var(--color-chosen); }
+  option:focus-visible { outline-offset: -2px; }
+  option::checkmark { content: ""; order: 1; flex: none; width: 6px; height: 11px; margin: -3px 3px 0 auto; border: solid currentcolor; border-width: 0 2px 2px 0; rotate: 45deg; }
+}
 
 /* top edge */
 .top { position: sticky; z-index: 4; top: 0; height: var(--top); display: flex; align-items: center; gap: 14px; padding: 0 var(--edge); border-bottom: 1px solid var(--color-line); background: var(--color-bg); }
